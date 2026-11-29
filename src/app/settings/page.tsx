@@ -389,6 +389,22 @@ export default function SettingsPage() {
           )}
         </div>
 
+        {/* Direct Audio URL Input (Fallback / Alternative) */}
+        <div className="pt-2">
+          <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1 font-mono">
+            Or Paste Reference Audio URL Directly
+          </label>
+          <input
+            type="url"
+            placeholder="https://.../my-voice-sample.wav"
+            value={settings.voice_sample_url || ""}
+            onChange={(e) =>
+              setSettings({ ...settings, voice_sample_url: e.target.value })
+            }
+            className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl px-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 font-mono transition-colors"
+          />
+        </div>
+
         {settings.voice_sample_url && (
           <div className="mt-3 p-4 rounded-xl bg-[#09090B] border border-white/[0.08] space-y-2">
             <p className="text-xs text-zinc-400 font-mono">Current Reference Audio Preview:</p>

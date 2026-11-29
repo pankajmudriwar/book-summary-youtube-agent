@@ -34,8 +34,13 @@ export async function POST(request: Request) {
       });
 
     if (uploadError) {
+      const isRls = uploadError.message?.toLowerCase().includes("row-level security");
+      const errorMessage = isRls
+        ? `Upload failed: row-level security policy violation. To resolve: 1) Add SUPABASE_SERVICE_ROLE_KEY to Vercel Environment Variables, or 2) Run the storage RLS policy in Supabase SQL Editor.`
+        : `Upload failed: ${uploadError.message}`;
+      console.error("Voice sample upload error:", uploadError);
       return NextResponse.json(
-        { error: `Upload failed: ${uploadError.message}` },
+        { error: errorMessage },
         { status: 500 }
       );
     }
