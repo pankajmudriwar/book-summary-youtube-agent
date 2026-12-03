@@ -8,9 +8,11 @@ import os
 import re
 import sys
 import json
+import platform
 import tempfile
 import subprocess
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from utils import (
     parse_args, get_book, get_settings, update_book,
@@ -29,16 +31,21 @@ def get_audio_duration(audio_path: str) -> float:
     return float(result.stdout.strip())
 
 
-def generate_timestamps_with_gemini(audio_path: str, script: str) -> list[dict]:
+def generate_timestamps_with_gemini(audio_path: str, script: str) -> list[dict] | None:
     """
-    Use Gemini Audio Multimodal API to generate word-level timestamps.
-    Falls back to proportional splitting if API unavailable.
+    Use Gemini Multimodal Audio API to generate word-level timestamps.
+    Tries active models (e.g. gemini-3.5-flash-lite, gemini-2.5-flash-lite).
     """
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        print("⚠ GEMINI_API_KEY not set, skipping Gemini timestamping")
+        return None
+
     try:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+        client = genai.Client(api_key=api_key)
 
         with open(audio_path, "rb") as f:
             audio_bytes = f.read()
@@ -63,53 +70,40 @@ Rules:
 
 Output ONLY the JSON array, nothing else."""
 
-        response = client.models.generate_content(
-            model="gemini-3.6-flash",
-            contents=[
-                types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
-                prompt,
-            ],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-            ),
-        )
+        candidate_models = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
+        for model_name in candidate_models:
+            try:
+                print(f"Trying Gemini model for caption timestamps: {model_name}")
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=[
+                        types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
+                        prompt,
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                    ),
+                )
 
-        result_text = response.text or ""
-        # Clean up response
-        result_text = result_text.strip()
-        if result_text.startswith("```"):
-            result_text = re.sub(r'^```\w*\n?', '', result_text)
-            result_text = re.sub(r'\n?```$', '', result_text)
+                result_text = response.text or ""
+                result_text = result_text.strip()
+                if result_text.startswith("```"):
+                    result_text = re.sub(r'^```\w*\n?', '', result_text)
+                    result_text = re.sub(r'\n?```$', '', result_text)
 
-        phrases = json.loads(result_text)
-        return phrases
+                phrases = json.loads(result_text)
+                if isinstance(phrases, list) and len(phrases) > 0:
+                    print(f"✓ Gemini produced {len(phrases)} timestamps via {model_name}")
+                    return phrases
+            except Exception as e:
+                print(f"⚠ Model {model_name} failed: {e}")
+                continue
+
+        return None
 
     except Exception as e:
         print(f"⚠ Gemini timestamp generation failed: {e}", file=sys.stderr)
-        print("  Falling back to proportional timestamp generation")
         return None
-
-
-def generate_timestamps_proportional(script: str, duration: float) -> list[dict]:
-    """
-    Fallback: split script into phrases and assign proportional timestamps.
-    """
-    words = script.split()
-    phrases = []
-    for i in range(0, len(words), WORDS_PER_PHRASE):
-        phrase_words = words[i:i + WORDS_PER_PHRASE]
-        phrases.append(" ".join(phrase_words))
-
-    time_per_phrase = duration / len(phrases) if phrases else 0
-    result = []
-    for i, phrase in enumerate(phrases):
-        result.append({
-            "text": phrase,
-            "start": round(i * time_per_phrase, 2),
-            "end": round((i + 1) * time_per_phrase, 2),
-        })
-
-    return result
 
 
 def generate_timestamps_whisper(audio_path: str, script: str) -> list[dict] | None:
@@ -117,6 +111,7 @@ def generate_timestamps_whisper(audio_path: str, script: str) -> list[dict] | No
     try:
         from faster_whisper import WhisperModel
 
+        print("Running faster-whisper alignment...")
         model = WhisperModel("base", device="cpu", compute_type="int8")
         segments, info = model.transcribe(
             audio_path,
@@ -138,7 +133,6 @@ def generate_timestamps_whisper(audio_path: str, script: str) -> list[dict] | No
         if not all_words:
             return None
 
-        # Group into phrases of 3-6 words
         phrases = []
         i = 0
         while i < len(all_words):
@@ -150,8 +144,7 @@ def generate_timestamps_whisper(audio_path: str, script: str) -> list[dict] | No
             })
             i += WORDS_PER_PHRASE
 
-        # Replace Whisper-generated text with original script phrases
-        # to ensure 100% Devanagari spelling accuracy
+        # Preserve exact script spelling
         script_words = script.split()
         idx = 0
         for phrase in phrases:
@@ -168,6 +161,26 @@ def generate_timestamps_whisper(audio_path: str, script: str) -> list[dict] | No
         return None
 
 
+def generate_timestamps_proportional(script: str, duration: float) -> list[dict]:
+    """Fallback: split script into phrases and assign proportional timestamps."""
+    words = script.split()
+    phrases = []
+    for i in range(0, len(words), WORDS_PER_PHRASE):
+        phrase_words = words[i:i + WORDS_PER_PHRASE]
+        phrases.append(" ".join(phrase_words))
+
+    time_per_phrase = duration / len(phrases) if phrases else 0
+    result = []
+    for i, phrase in enumerate(phrases):
+        result.append({
+            "text": phrase,
+            "start": round(i * time_per_phrase, 2),
+            "end": round((i + 1) * time_per_phrase, 2),
+        })
+
+    return result
+
+
 def format_ass_time(seconds: float) -> str:
     """Convert seconds to ASS timestamp format: H:MM:SS.CC"""
     h = int(seconds // 3600)
@@ -178,10 +191,11 @@ def format_ass_time(seconds: float) -> str:
 
 
 def generate_ass_file(phrases: list[dict], output_path: str, video_format: str = "16:9"):
-    """Generate ASS subtitle file with Noto Sans Devanagari styling."""
+    """Generate ASS subtitle file with optimal Devanagari font styling."""
+    font_name = "Nirmala UI" if platform.system() == "Windows" else "Noto Sans Devanagari"
+
     if video_format == "16:9":
         play_res_x, play_res_y = 1920, 1080
-        # Right panel: 45% to 95% of width = x:864 to x:1824
         margin_l = 880   # Left margin (pushes text to right panel)
         margin_r = 100   # Right margin
         margin_v = 200   # Vertical margin
@@ -203,7 +217,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Noto Sans Devanagari,{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,{margin_l},{margin_r},{margin_v},0
+Style: Caption,{font_name},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,5,{margin_l},{margin_r},{margin_v},0
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -227,42 +241,42 @@ def main():
         book = get_book(book_id)
         settings = get_settings()
 
-        log_pipeline(book_id, "captions", "Starting caption synchronization")
+        log_pipeline(book_id, "captions", "Starting caption synchronization stage")
 
         script = book.get("script_marathi")
         audio_url = book.get("audio_url")
         if not script:
-            raise ValueError("No Marathi script found")
+            raise ValueError("No Marathi script found for this book")
         if not audio_url:
-            raise ValueError("No audio URL found — run voice cloning first")
+            raise ValueError("No audio URL found — run voice generation first")
 
         video_format = settings.get("video_format", "16:9")
 
-        # Download audio
-        audio_path = "/tmp/narration.wav"
-        download_file(audio_url, audio_path)
-        duration = get_audio_duration(audio_path)
-        log_pipeline(book_id, "captions", f"Audio duration: {duration:.1f}s")
+        temp_dir = Path(tempfile.gettempdir())
+        audio_path = str(temp_dir / f"narration_{book_id}.wav")
 
-        # Generate timestamps (try methods in order)
+        if not os.path.exists(audio_path):
+            log_pipeline(book_id, "captions", f"Downloading audio from {audio_url}")
+            download_file(audio_url, audio_path)
+
+        duration = get_audio_duration(audio_path)
+        log_pipeline(book_id, "captions", f"Audio duration verified: {duration:.1f}s")
+
         phrases = generate_timestamps_with_gemini(audio_path, script)
 
         if not phrases:
             phrases = generate_timestamps_whisper(audio_path, script)
 
         if not phrases:
-            log_pipeline(book_id, "captions",
-                         "Using proportional timestamp fallback", level="warning")
+            log_pipeline(book_id, "captions", "Using proportional timestamp fallback", level="warning")
             phrases = generate_timestamps_proportional(script, duration)
 
-        log_pipeline(book_id, "captions", f"Generated {len(phrases)} caption phrases")
+        log_pipeline(book_id, "captions", f"Generated {len(phrases)} synchronized caption phrases")
 
-        # Generate ASS file
-        ass_path = f"/tmp/{book_id}.ass"
+        ass_path = str(temp_dir / f"{book_id}.ass")
         generate_ass_file(phrases, ass_path, video_format)
-        log_pipeline(book_id, "captions", "ASS subtitle file generated")
+        log_pipeline(book_id, "captions", "ASS subtitle file created")
 
-        # Upload to Supabase
         subtitle_url = upload_to_storage(
             "agent-media", f"subtitles/{book_id}.ass",
             ass_path, "text/x-ssa"

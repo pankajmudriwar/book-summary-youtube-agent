@@ -46,6 +46,28 @@ export interface Book {
   published_at: string | null;
 }
 
+export interface SystemReadiness {
+  isReady: boolean;
+  missing: string[];
+  missingRequirements?: string[];
+  details: {
+    gemini: boolean;
+    github: boolean;
+    voiceSample: boolean;
+    voiceApi: boolean;
+    youtube: boolean;
+    cronEnabled?: boolean;
+  };
+  checks?: {
+    geminiKey: boolean;
+    githubConfig: boolean;
+    voiceSample: boolean;
+    youtubeConnected: boolean;
+    externalVoiceApi: boolean;
+    cronEnabled: boolean;
+  };
+}
+
 export interface AgentSettings {
   id: number;
   is_daily_automation_enabled: boolean;
@@ -58,27 +80,7 @@ export interface AgentSettings {
   youtube_channel_name: string | null;
   youtube_refresh_token: string | null;
   updated_at: string;
-  readiness?: {
-    isReady: boolean;
-    missing: string[];
-    missingRequirements?: string[];
-    details: {
-      gemini: boolean;
-      github: boolean;
-      voiceSample: boolean;
-      voiceApi: boolean;
-      youtube: boolean;
-      cronEnabled?: boolean;
-    };
-    checks?: {
-      geminiKey: boolean;
-      githubConfig: boolean;
-      voiceSample: boolean;
-      youtubeConnected: boolean;
-      externalVoiceApi: boolean;
-      cronEnabled: boolean;
-    };
-  };
+  readiness?: SystemReadiness;
 }
 
 export interface PipelineLog {

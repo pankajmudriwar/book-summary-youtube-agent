@@ -9,7 +9,16 @@ import json
 import argparse
 import traceback
 import requests
+from pathlib import Path
 from datetime import datetime, timezone
+
+try:
+    from dotenv import load_dotenv
+    repo_root = Path(__file__).resolve().parent.parent
+    load_dotenv(repo_root / ".env.local")
+    load_dotenv(repo_root / ".env")
+except ImportError:
+    pass
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_ANON_KEY") or os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")

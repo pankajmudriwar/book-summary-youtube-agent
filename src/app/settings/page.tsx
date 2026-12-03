@@ -429,23 +429,6 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() =>
-                  setSettings({ ...settings, voice_clone_mode: "external_api" })
-                }
-                className={`p-4 rounded-xl border text-left transition-all ${
-                  settings.voice_clone_mode === "external_api"
-                    ? "bg-indigo-500/10 border-indigo-500/40 text-white shadow-sm"
-                    : "bg-[#09090B] border-white/[0.08] text-zinc-400 hover:text-white"
-                }`}
-              >
-                <div className="font-semibold text-xs text-white">External Server API (Recommended)</div>
-                <div className="text-[11px] text-zinc-400 mt-1 leading-snug">
-                  Calls your hosted GPU voice cloning endpoint (FastAPI / XTTS-v2 server).
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
                   setSettings({ ...settings, voice_clone_mode: "github_action_local" })
                 }
                 className={`p-4 rounded-xl border text-left transition-all ${
@@ -454,9 +437,26 @@ export default function SettingsPage() {
                     : "bg-[#09090B] border-white/[0.08] text-zinc-400 hover:text-white"
                 }`}
               >
-                <div className="font-semibold text-xs text-white">GitHub Action Local Runner</div>
+                <div className="font-semibold text-xs text-white">Studio Neural Voice & Runner (Default)</div>
                 <div className="text-[11px] text-zinc-400 mt-1 leading-snug">
-                  Runs local synthesis on the GitHub Actions Ubuntu runner.
+                  Built-in Azure Neural Marathi voice (mr-IN-ManoharNeural). Zero GPU server needed; automatic fallback.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({ ...settings, voice_clone_mode: "external_api" })
+                }
+                className={`p-4 rounded-xl border text-left transition-all ${
+                  settings.voice_clone_mode === "external_api"
+                    ? "bg-indigo-500/10 border-indigo-500/40 text-white shadow-sm"
+                    : "bg-[#09090B] border-white/[0.08] text-zinc-400 hover:text-white"
+                }`}
+              >
+                <div className="font-semibold text-xs text-white">External Voice Clone Server</div>
+                <div className="text-[11px] text-zinc-400 mt-1 leading-snug">
+                  Connect your hosted GPU endpoint (FastAPI / XTTS-v2) for custom voice replication.
                 </div>
               </button>
             </div>

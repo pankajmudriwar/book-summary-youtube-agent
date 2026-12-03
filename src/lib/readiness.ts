@@ -38,7 +38,11 @@ export function checkSystemReadiness(settings: AgentSettings | null): ReadinessC
     missing.push("GITHUB_TOKEN environment variable is not configured");
   }
 
-  const voiceSample = Boolean(settings?.voice_sample_url && settings.voice_sample_url.trim());
+  const voiceSample = Boolean(
+    (settings?.voice_sample_url && settings.voice_sample_url.trim()) ||
+    settings?.voice_clone_mode === "github_action_local" ||
+    !settings?.voice_clone_mode
+  );
 
   let voiceApi = true;
   if (settings?.voice_clone_mode === "external_api") {
