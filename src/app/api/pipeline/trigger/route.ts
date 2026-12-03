@@ -178,17 +178,28 @@ export async function POST(request: Request) {
         researchContent
       );
 
-      await supabase
+      const baseUpdate = {
+        status: "scripted" as const,
+        script_marathi: scriptResult.script_marathi,
+        youtube_title: scriptResult.youtube_title,
+        youtube_description: scriptResult.youtube_description,
+        youtube_tags: scriptResult.youtube_tags,
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error: scriptUpdateErr } = await supabase
         .from("books_queue")
         .update({
-          status: "scripted",
-          script_marathi: scriptResult.script_marathi,
-          youtube_title: scriptResult.youtube_title,
-          youtube_description: scriptResult.youtube_description,
-          youtube_tags: scriptResult.youtube_tags,
-          updated_at: new Date().toISOString(),
+          ...baseUpdate,
+          narration_segments: scriptResult.narration_segments,
         })
         .eq("id", book.id);
+
+      if (scriptUpdateErr && scriptUpdateErr.message?.includes("narration_segments")) {
+        await supabase.from("books_queue").update(baseUpdate).eq("id", book.id);
+      } else if (scriptUpdateErr) {
+        throw new Error(scriptUpdateErr.message);
+      }
 
       await logPipeline(
         supabase,

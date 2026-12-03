@@ -10,6 +10,9 @@ export async function POST(request: Request) {
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
+    const rawField = formData.get("field") as string | null;
+    const targetField =
+      rawField === "consent_sample_url" ? "consent_sample_url" : "voice_sample_url";
 
     if (!file) {
       return NextResponse.json(
@@ -20,9 +23,9 @@ export async function POST(request: Request) {
 
     const supabase = getServerSupabase();
 
-    // Generate unique filename
     const ext = file.name.split(".").pop() || "wav";
-    const fileName = `voice-samples/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const prefix = targetField === "consent_sample_url" ? "consent" : "reference";
+    const fileName = `voice-samples/${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
     const buffer = Buffer.from(await file.arrayBuffer());
 
@@ -45,31 +48,36 @@ export async function POST(request: Request) {
       );
     }
 
-    // Get public URL
     const { data: urlData } = supabase.storage
       .from("agent-media")
       .getPublicUrl(fileName);
 
     const publicUrl = urlData.publicUrl;
 
-    // Update agent settings
     const { error: dbError } = await supabase
       .from("agent_settings")
       .update({
-        voice_sample_url: publicUrl,
+        [targetField]: publicUrl,
         updated_at: new Date().toISOString(),
       })
       .eq("id", 1);
 
     if (dbError) {
+      const migrationHint = dbError.message?.includes(targetField)
+        ? ` (Please run migration 002_gemini_voice_and_segments.sql in Supabase SQL Editor first)`
+        : "";
       return NextResponse.json(
-        { error: `Settings update failed: ${dbError.message}` },
+        { error: `Settings update failed: ${dbError.message}${migrationHint}` },
         { status: 500 }
       );
     }
 
     return NextResponse.json({
-      message: "Voice sample uploaded",
+      message:
+        targetField === "consent_sample_url"
+          ? "Consent voice recording uploaded"
+          : "Reference voice sample uploaded",
+      field: targetField,
       url: publicUrl,
     });
   } catch (err) {

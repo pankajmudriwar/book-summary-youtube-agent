@@ -16,14 +16,14 @@ export function getGeminiClient(): GoogleGenAI {
 /**
  * Call Gemini models with automatic fallbacks for resiliency.
  * Primary: gemini-3.6-flash
- * Fallbacks: gemini-3.8-flash, gemini-2.5-flash-lite
+ * Fallbacks: gemini-3.8-flash, gemini-3.5-flash-lite
  */
 export async function generateWithFallback(
   contents: string,
   config: GenerateContentConfig = {},
 ): Promise<string> {
   const client = getGeminiClient();
-  const models = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite'];
+  const models = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
   let lastError: any = null;
 
   for (const model of models) {

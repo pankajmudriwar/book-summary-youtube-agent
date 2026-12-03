@@ -1,26 +1,6 @@
-import type { AgentSettings } from "./types";
+import type { AgentSettings, SystemReadiness } from "./types";
 
-export interface ReadinessCheckResult {
-  isReady: boolean;
-  missing: string[];
-  missingRequirements: string[];
-  details: {
-    gemini: boolean;
-    github: boolean;
-    voiceSample: boolean;
-    voiceApi: boolean;
-    youtube: boolean;
-    cronEnabled: boolean;
-  };
-  checks: {
-    geminiKey: boolean;
-    githubConfig: boolean;
-    voiceSample: boolean;
-    youtubeConnected: boolean;
-    externalVoiceApi: boolean;
-    cronEnabled: boolean;
-  };
-}
+export type ReadinessCheckResult = SystemReadiness;
 
 export function checkSystemReadiness(settings: AgentSettings | null): ReadinessCheckResult {
   const missing: string[] = [];
@@ -38,10 +18,16 @@ export function checkSystemReadiness(settings: AgentSettings | null): ReadinessC
     missing.push("GITHUB_TOKEN environment variable is not configured");
   }
 
+  const geminiVoiceConfigured = Boolean(
+    settings?.gemini_voice_id && settings.gemini_voice_id.trim()
+  );
+  const voiceSampleUploaded = Boolean(
+    settings?.voice_sample_url && settings.voice_sample_url.trim()
+  );
   const voiceSample = Boolean(
-    (settings?.voice_sample_url && settings.voice_sample_url.trim()) ||
-    settings?.voice_clone_mode === "github_action_local" ||
-    !settings?.voice_clone_mode
+    geminiVoiceConfigured ||
+    voiceSampleUploaded ||
+    settings?.voice_clone_mode === "github_action_local"
   );
 
   let voiceApi = true;
@@ -64,6 +50,7 @@ export function checkSystemReadiness(settings: AgentSettings | null): ReadinessC
       gemini,
       github,
       voiceSample,
+      geminiVoice: geminiVoiceConfigured,
       voiceApi,
       youtube,
       cronEnabled,
@@ -72,6 +59,7 @@ export function checkSystemReadiness(settings: AgentSettings | null): ReadinessC
       geminiKey: gemini,
       githubConfig: github,
       voiceSample,
+      geminiVoiceConfigured,
       youtubeConnected: youtube,
       externalVoiceApi: voiceApi,
       cronEnabled,

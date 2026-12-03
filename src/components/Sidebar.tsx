@@ -181,28 +181,28 @@ export default function Sidebar() {
               </span>
             </div>
 
-            {/* Voice Sample status */}
+            {/* Voice Replication status */}
             <div className="flex items-center justify-between py-0.5 text-zinc-400">
               <span className="flex items-center gap-1.5">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    readiness?.checks?.voiceSample || readiness?.details?.voiceSample
+                    readiness?.checks?.geminiVoiceConfigured || readiness?.details?.geminiVoice
                       ? "bg-emerald-400"
                       : "bg-amber-400"
                   }`}
                 />
-                Voice Sample
+                Gemini Voice
               </span>
               <span
                 className={`text-[10px] ${
-                  readiness?.checks?.voiceSample || readiness?.details?.voiceSample
+                  readiness?.checks?.geminiVoiceConfigured || readiness?.details?.geminiVoice
                     ? "text-emerald-400"
                     : "text-amber-400"
                 }`}
               >
-                {readiness?.checks?.voiceSample || readiness?.details?.voiceSample
-                  ? "Ready"
-                  : "Missing"}
+                {readiness?.checks?.geminiVoiceConfigured || readiness?.details?.geminiVoice
+                  ? "Replicated"
+                  : "Fallback"}
               </span>
             </div>
 

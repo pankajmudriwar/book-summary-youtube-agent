@@ -19,6 +19,21 @@ export type PipelineStage =
   | 'render'
   | 'upload';
 
+export interface NarrationSegment {
+  section: string;
+  style: string;
+  text_marathi: string;
+}
+
+export type VoiceCloneMode =
+  | 'gemini_voice_replication'
+  | 'external_api'
+  | 'github_action_local';
+
+export type GeminiTtsModel =
+  | 'gemini-3.8-flash-tts'
+  | 'gemini-3.8-flash-lite-tts';
+
 // ─── Database Table Interfaces ───────────────────────────────────────────────
 
 export interface Book {
@@ -32,6 +47,7 @@ export interface Book {
   youtube_description: string | null;
   youtube_tags: string[] | null;
   script_marathi: string | null;
+  narration_segments?: NarrationSegment[] | null;
   audio_url: string | null;
   subtitle_url: string | null;
   video_url: string | null;
@@ -54,6 +70,7 @@ export interface SystemReadiness {
     gemini: boolean;
     github: boolean;
     voiceSample: boolean;
+    geminiVoice?: boolean;
     voiceApi: boolean;
     youtube: boolean;
     cronEnabled?: boolean;
@@ -62,6 +79,7 @@ export interface SystemReadiness {
     geminiKey: boolean;
     githubConfig: boolean;
     voiceSample: boolean;
+    geminiVoiceConfigured?: boolean;
     youtubeConnected: boolean;
     externalVoiceApi: boolean;
     cronEnabled: boolean;
@@ -72,7 +90,10 @@ export interface AgentSettings {
   id: number;
   is_daily_automation_enabled: boolean;
   voice_sample_url: string | null;
-  voice_clone_mode: 'external_api' | 'github_action_local';
+  consent_sample_url?: string | null;
+  voice_clone_mode: VoiceCloneMode;
+  gemini_voice_id?: string | null;
+  gemini_tts_model?: GeminiTtsModel | string;
   voice_clone_api_url: string | null;
   voice_clone_api_key: string | null;
   video_format: '16:9' | '9:16';
@@ -109,5 +130,6 @@ export interface GeneratedScript {
   youtube_title: string;
   youtube_description: string;
   youtube_tags: string[];
+  narration_segments: NarrationSegment[];
   script_marathi: string;
 }

@@ -22,6 +22,19 @@ from utils import (
 WORDS_PER_PHRASE = 5  # Group 3-6 words per caption line
 
 
+def clean_caption_script(script: str) -> str:
+    """
+    Strip stray angle-bracket vocal tags (e.g. <breath>, <pause>) or stage directions
+    while preserving natural Devanagari punctuation cleanly for caption alignment.
+    """
+    cleaned = re.sub(r'<[^>\n]{1,40}>', '', script or '')
+    cleaned = re.sub(r'\[(?:pause|music|intro|outro|sigh|laugh|beat|warmly|softly)\]', '', cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r'\*{1,3}|#{1,6}\s?', '', cleaned)
+    cleaned = re.sub(r'[ \t]{2,}', ' ', cleaned)
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    return cleaned.strip()
+
+
 def get_audio_duration(audio_path: str) -> float:
     """Get audio duration in seconds using ffprobe."""
     result = subprocess.run([
@@ -249,6 +262,8 @@ def main():
             raise ValueError("No Marathi script found for this book")
         if not audio_url:
             raise ValueError("No audio URL found — run voice generation first")
+
+        script = clean_caption_script(script)
 
         video_format = settings.get("video_format", "16:9")
 
