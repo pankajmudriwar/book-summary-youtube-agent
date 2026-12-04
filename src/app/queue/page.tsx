@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import type { Book } from "@/lib/types";
 import BookRow from "@/components/BookRow";
 import AddBookModal from "@/components/AddBookModal";
@@ -11,6 +11,8 @@ import {
   RefreshCw,
   Search,
   ListVideo,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 
 export default function QueuePage() {
@@ -20,9 +22,17 @@ export default function QueuePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [toast, setToast] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
-  async function loadBooks() {
-    setLoading(true);
+  function showToast(type: "success" | "error", text: string) {
+    setToast({ type, text });
+  }
+
+  async function loadBooks(silent = false) {
+    if (!silent) setLoading(true);
     try {
       const url =
         statusFilter && statusFilter !== "all"
@@ -36,13 +46,35 @@ export default function QueuePage() {
     } catch (err) {
       console.error("Failed to load queue:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
+
+  const hasActiveBook = useMemo(
+    () =>
+      books.some((b) =>
+        ["researching", "scripted", "voicing", "rendering", "uploading"].includes(
+          b.status
+        )
+      ),
+    [books]
+  );
 
   useEffect(() => {
     loadBooks();
   }, [statusFilter]);
+
+  useEffect(() => {
+    if (!hasActiveBook) return;
+    const timer = setInterval(() => loadBooks(true), 5000);
+    return () => clearInterval(timer);
+  }, [hasActiveBook, statusFilter]);
+
+  function handleBookDeleted(deletedId: string, title: string) {
+    setBooks((prev) => prev.filter((b) => b.id !== deletedId));
+    showToast("success", `Removed "${title}" from queue`);
+    loadBooks(true);
+  }
 
   const filteredBooks = books.filter((b) => {
     if (!searchQuery.trim()) return true;
@@ -65,7 +97,7 @@ export default function QueuePage() {
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              Queue & Production
+              Queue &amp; Production
             </span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight flex items-center gap-2.5 mt-2">
@@ -73,7 +105,7 @@ export default function QueuePage() {
             <span>Book Queue Studio</span>
           </h1>
           <p className="text-sm text-zinc-400 mt-0.5">
-            Manage your daily pipeline queue, edit Marathi scripts, inspect live logs, and retry failed jobs
+            Run any book on demand, edit metadata or Marathi scripts, inspect live logs, and clean up the queue
           </p>
         </div>
 
@@ -95,14 +127,43 @@ export default function QueuePage() {
           </button>
 
           <button
-            onClick={loadBooks}
+            onClick={() => loadBooks(false)}
             title="Refresh list"
             className="p-2.5 rounded-xl bg-[#111114] hover:bg-[#18181D] border border-white/[0.08] text-zinc-400 hover:text-white transition-colors"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-indigo-400" : ""}`} />
+            <RefreshCw
+              className={`w-4 h-4 ${loading ? "animate-spin text-indigo-400" : ""}`}
+            />
           </button>
         </div>
       </div>
+
+      {/* Action Toast */}
+      {toast && (
+        <div
+          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs font-mono ${
+            toast.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+              : "bg-rose-500/10 border-rose-500/25 text-rose-300"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {toast.type === "success" ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+            )}
+            <span>{toast.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-[11px] underline opacity-70 hover:opacity-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Filters & Search Bar */}
       <div className="p-4 rounded-2xl bg-[#111114] border border-white/[0.08] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -153,7 +214,13 @@ export default function QueuePage() {
           </div>
         ) : (
           filteredBooks.map((book) => (
-            <BookRow key={book.id} book={book} onRefresh={loadBooks} />
+            <BookRow
+              key={book.id}
+              book={book}
+              onRefresh={() => loadBooks(true)}
+              onDeleted={handleBookDeleted}
+              onNotify={showToast}
+            />
           ))
         )}
       </div>
@@ -162,12 +229,12 @@ export default function QueuePage() {
       <AddBookModal
         isOpen={addModalOpen}
         onClose={() => setAddModalOpen(false)}
-        onSuccess={loadBooks}
+        onSuccess={() => loadBooks(false)}
       />
       <BulkAddModal
         isOpen={bulkModalOpen}
         onClose={() => setBulkModalOpen(false)}
-        onSuccess={loadBooks}
+        onSuccess={() => loadBooks(false)}
       />
     </div>
   );

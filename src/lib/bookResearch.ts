@@ -109,10 +109,41 @@ async function generateAndUploadCover(
 
 // ─── Book Content Research ───────────────────────────────────────────────────
 
+export const MAX_RESEARCH_CHARS = 12_000;
+
+/**
+ * Trim/condense raw book text or research output to stay within MAX_RESEARCH_CHARS
+ * while preserving both the opening chapters and closing takeaways.
+ */
+export function condenseResearchContent(
+  text: string,
+  maxChars: number = MAX_RESEARCH_CHARS,
+): string {
+  const normalized = (text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (normalized.length <= maxChars) {
+    return normalized;
+  }
+
+  const separator = '\n\n[...middle section condensed for focused summary generation...]\n\n';
+  const budget = maxChars - separator.length;
+  const headChars = Math.floor(budget * 0.68);
+  const tailChars = budget - headChars;
+
+  const head = normalized.slice(0, headChars).trimEnd();
+  const tail = normalized.slice(normalized.length - tailChars).trimStart();
+
+  return `${head}${separator}${tail}`.slice(0, maxChars);
+}
+
 /**
  * Research a book's content — chapters, philosophy, key lessons, examples.
- * If `sourceText` is provided it is used directly; otherwise the Gemini API
- * with Google Search grounding fetches relevant information.
+ * If `sourceText` is provided it is condensed to <= 12,000 chars and used directly;
+ * otherwise Gemini fetches and structures the research within the same cap.
  */
 export async function researchBookContent(
   title: string,
@@ -120,12 +151,12 @@ export async function researchBookContent(
   sourceText?: string,
 ): Promise<string> {
   if (sourceText?.trim()) {
-    return sourceText.trim();
+    return condenseResearchContent(sourceText, MAX_RESEARCH_CHARS);
   }
 
   const prompt = `You are a meticulous book researcher. Research the book "${title}"${author ? ` by ${author}` : ''}.
 
-Provide a comprehensive summary covering:
+Provide a focused, information-dense summary covering:
 1. **Overview** — What is the book about? Genre, context, year of publication.
 2. **Chapter-wise breakdown** — List each major chapter/section with a 2-3 sentence summary.
 3. **Core philosophy & themes** — The central ideas and recurring themes.
@@ -133,14 +164,14 @@ Provide a comprehensive summary covering:
 5. **Real-world examples & stories** — Memorable anecdotes or case studies from the book.
 6. **Author background** — Brief bio and why the author is credible on this topic.
 
-Write in English. Be detailed — this research will be used to generate a Marathi YouTube narration script.`;
+Write in English. Keep total output concise and rich (under 10,000 characters) — this research will be used to generate a Marathi YouTube narration script.`;
 
   const output = await generateWithFallback(prompt);
   if (!output || !output.trim()) {
     throw new Error('Gemini returned empty output for book research');
   }
 
-  return output;
+  return condenseResearchContent(output, MAX_RESEARCH_CHARS);
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

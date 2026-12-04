@@ -21,6 +21,9 @@ import {
   GitBranch,
   Radio,
   Tv,
+  Trash2,
+  ListVideo,
+  ArrowRight,
 } from "lucide-react";
 import YoutubeIcon from "@/components/YoutubeIcon";
 
@@ -29,7 +32,10 @@ export default function DashboardPage() {
   const [settings, setSettings] = useState<AgentSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const [runningBookId, setRunningBookId] = useState<string | null>(null);
   const [resettingId, setResettingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [triggerMessage, setTriggerMessage] = useState<{
     type: "success" | "error";
     text: string;
@@ -79,14 +85,18 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, [activeBook?.id, activeBook?.status]);
 
-  async function handleRunPipelineNow() {
-    setTriggering(true);
+  async function handleRunPipelineNow(bookId?: string) {
+    if (bookId) {
+      setRunningBookId(bookId);
+    } else {
+      setTriggering(true);
+    }
     setTriggerMessage(null);
     try {
       const res = await fetch("/api/pipeline/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(bookId ? { bookId } : {}),
       });
 
       const data = await res.json();
@@ -99,7 +109,7 @@ export default function DashboardPage() {
         text:
           data.message ||
           `Pipeline triggered successfully for "${
-            data.book?.book_title || "next book in queue"
+            data.book_title || data.book?.book_title || "next book in queue"
           }"`,
       });
       loadData();
@@ -108,8 +118,35 @@ export default function DashboardPage() {
         type: "error",
         text: err instanceof Error ? err.message : "Error triggering pipeline",
       });
+      loadData();
     } finally {
       setTriggering(false);
+      setRunningBookId(null);
+    }
+  }
+
+  async function handleDeleteBook(bookId: string, bookTitle: string) {
+    setDeletingId(bookId);
+    try {
+      const res = await fetch(`/api/books/${bookId}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete book");
+      }
+      setBooks((prev) => prev.filter((b) => b.id !== bookId));
+      setConfirmDeleteId(null);
+      setTriggerMessage({
+        type: "success",
+        text: `Removed "${bookTitle}" from queue.`,
+      });
+      loadData();
+    } catch (err: unknown) {
+      setTriggerMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to remove book",
+      });
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -144,7 +181,13 @@ export default function DashboardPage() {
     [books]
   );
   const pendingBooks = useMemo(
-    () => books.filter((b) => b.status === "pending"),
+    () =>
+      books
+        .filter((b) => b.status === "pending")
+        .sort(
+          (a, b) =>
+            new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        ),
     [books]
   );
 
@@ -223,7 +266,7 @@ export default function DashboardPage() {
           </button>
 
           <button
-            onClick={handleRunPipelineNow}
+            onClick={() => handleRunPipelineNow()}
             disabled={triggering || pendingBooks.length === 0 || !!activeBook}
             className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-2 transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-indigo-500/35"
           >
@@ -403,7 +446,7 @@ export default function DashboardPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <a
               href="https://github.com/pankajmudriwar/book-summary-youtube-agent/actions"
               target="_blank"
@@ -419,21 +462,57 @@ export default function DashboardPage() {
               ["failed", "researching", "scripted", "voicing", "rendering", "uploading"].includes(
                 lastProcessedBook.status
               ) && (
-                <button
-                  onClick={() => handleResetJob(lastProcessedBook.id)}
-                  disabled={resettingId === lastProcessedBook.id}
-                  className="px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 text-xs font-mono flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  <RotateCcw
-                    size={13}
-                    className={
-                      resettingId === lastProcessedBook.id
-                        ? "animate-spin text-amber-400"
-                        : "text-zinc-400"
-                    }
-                  />
-                  <span>Reset / Retry Job</span>
-                </button>
+                <>
+                  <button
+                    onClick={() => handleResetJob(lastProcessedBook.id)}
+                    disabled={resettingId === lastProcessedBook.id || deletingId === lastProcessedBook.id}
+                    className="px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-300 text-xs font-mono flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  >
+                    <RotateCcw
+                      size={13}
+                      className={
+                        resettingId === lastProcessedBook.id
+                          ? "animate-spin text-amber-400"
+                          : "text-zinc-400"
+                      }
+                    />
+                    <span>Reset / Retry Job</span>
+                  </button>
+
+                  {confirmDeleteId === lastProcessedBook.id ? (
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-mono">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDeleteBook(lastProcessedBook.id, lastProcessedBook.book_title)
+                        }
+                        disabled={deletingId === lastProcessedBook.id}
+                        className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-medium transition-colors"
+                      >
+                        {deletingId === lastProcessedBook.id ? "Removing..." : "Confirm Remove"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={deletingId === lastProcessedBook.id}
+                        className="px-2 py-0.5 text-zinc-300 hover:text-white text-[11px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(lastProcessedBook.id)}
+                      disabled={deletingId === lastProcessedBook.id}
+                      title="Remove from Queue"
+                      className="px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-500/30 text-zinc-300 hover:text-rose-300 text-xs font-mono flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 size={13} className="text-rose-400" />
+                      <span>Remove from Queue</span>
+                    </button>
+                  )}
+                </>
               )}
           </div>
         </div>
@@ -521,6 +600,129 @@ export default function DashboardPage() {
               Click &quot;Run Pipeline Now&quot; above to process the next book waiting in queue,
               or wait for daily automation at 04:00 UTC.
             </p>
+          </div>
+        )}
+      </div>
+
+      {/* Pending Queue Preview (Next 5 Up) */}
+      <div className="p-6 rounded-2xl bg-[#111114] border border-white/[0.08]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2.5">
+            <ListVideo className="w-5 h-5 text-indigo-400" />
+            <h2 className="text-lg font-semibold text-white tracking-tight">
+              Pending Queue Preview
+            </h2>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/20">
+              {pendingBooks.length} Waiting
+            </span>
+          </div>
+          <Link
+            href="/queue"
+            className="text-xs font-mono text-indigo-400 hover:text-indigo-300 flex items-center gap-1 transition-colors"
+          >
+            <span>Manage Full Queue</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {pendingBooks.length === 0 ? (
+          <div className="py-8 text-center text-zinc-500 text-xs border border-dashed border-white/[0.08] rounded-xl font-mono">
+            No pending books waiting in queue. Click &quot;Add Book&quot; above to queue your next summary.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {pendingBooks.slice(0, 5).map((book, idx) => {
+              const isRunningThis = runningBookId === book.id;
+              const isDeletingThis = deletingId === book.id;
+              const isConfirming = confirmDeleteId === book.id;
+              return (
+                <div
+                  key={book.id}
+                  className="p-3.5 rounded-xl bg-[#09090B] border border-white/[0.08] hover:border-white/[0.14] flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className="px-2 py-1 rounded-lg bg-[#111114] border border-white/[0.06] text-[10px] font-mono text-zinc-400 shrink-0">
+                      {idx === 0 ? "#1 Next" : `#${idx + 1}`}
+                    </span>
+                    {book.cover_image_url ? (
+                      <img
+                        src={book.cover_image_url}
+                        alt={book.book_title}
+                        className="w-9 h-12 object-cover rounded-lg bg-[#18181D] border border-white/[0.08] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-9 h-12 rounded-lg bg-[#18181D] border border-white/[0.08] flex items-center justify-center text-[9px] font-mono text-zinc-500 shrink-0">
+                        Book
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-medium text-white truncate">
+                        {book.book_title}
+                      </h3>
+                      <p className="text-xs text-zinc-400 truncate">
+                        {book.author ? `by ${book.author}` : "Author not specified"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => handleRunPipelineNow(book.id)}
+                      disabled={isRunningThis || isDeletingThis || triggering || !!activeBook}
+                      title={
+                        activeBook
+                          ? "Another book is currently active"
+                          : `Run "${book.book_title}" now`
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {isRunningThis ? (
+                        <>
+                          <span className="w-3 h-3 border-2 border-indigo-300/30 border-t-indigo-300 rounded-full animate-spin" />
+                          <span>Running...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3 h-3 fill-current" />
+                          <span>Run</span>
+                        </>
+                      )}
+                    </button>
+
+                    {isConfirming ? (
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] font-mono">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBook(book.id, book.book_title)}
+                          disabled={isDeletingThis}
+                          className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white"
+                        >
+                          {isDeletingThis ? "..." : "Confirm"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-1.5 py-0.5 text-zinc-300 hover:text-white"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(book.id)}
+                        disabled={isRunningThis || isDeletingThis}
+                        title={`Remove "${book.book_title}" from queue`}
+                        className="p-2 rounded-xl bg-white/[0.03] hover:bg-rose-500/15 text-zinc-400 hover:text-rose-300 border border-white/[0.08] hover:border-rose-500/30 transition-colors disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

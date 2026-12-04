@@ -5,36 +5,59 @@ import { generateScript } from "@/lib/scriptGenerator";
 import { triggerVideoWorker } from "@/lib/github";
 import { checkSystemReadiness } from "@/lib/readiness";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
+
+type ValidLogStage = "cron" | "research" | "script" | "voice" | "captions" | "render" | "upload";
 
 async function logPipeline(
   supabase: ReturnType<typeof getServerSupabase>,
   bookId: string,
-  stage: string,
+  stage: ValidLogStage,
   status: string,
   message: string
 ) {
   const level = ["error", "warning"].includes(status) ? status : "info";
-  await supabase.from("pipeline_logs").insert({
+  const { error } = await supabase.from("pipeline_logs").insert({
     book_id: bookId,
     stage,
     level,
     status,
     message,
   });
+  if (error) {
+    console.error(`[cron:pipeline_logs:${stage}] insert warning:`, error.message);
+  }
+}
+
+async function markBookFailed(
+  supabase: ReturnType<typeof getServerSupabase>,
+  bookId: string,
+  stage: ValidLogStage,
+  errorMsg: string
+) {
+  await supabase
+    .from("books_queue")
+    .update({
+      status: "failed",
+      error_message: errorMsg.slice(0, 2000),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", bookId);
+
+  await logPipeline(supabase, bookId, stage, "error", errorMsg);
 }
 
 export async function GET(request: Request) {
-  // Verify cron secret
   const auth = request.headers.get("authorization");
   if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const supabase = getServerSupabase();
+  let lockedBookId: string | null = null;
+  let currentStage: ValidLogStage = "research";
 
   try {
-    // Check if daily automation is enabled
     const { data: settings } = await supabase
       .from("agent_settings")
       .select("*")
@@ -45,7 +68,6 @@ export async function GET(request: Request) {
       return NextResponse.json({ message: "Daily automation is disabled in settings" });
     }
 
-    // Run system readiness check
     const readiness = checkSystemReadiness(settings);
     if (!readiness.isReady) {
       return NextResponse.json(
@@ -91,6 +113,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ message: "No pending books in queue" });
     }
 
+    lockedBookId = book.id;
+
     // Lock book to researching
     await supabase
       .from("books_queue")
@@ -112,7 +136,7 @@ export async function GET(request: Request) {
     // Stage 1: Fetch book cover
     try {
       if (!book.cover_image_url) {
-        const coverUrl = await fetchBookCover(book.book_title, book.author);
+        const coverUrl = await fetchBookCover(book.book_title, book.author || undefined);
         if (coverUrl) {
           await supabase
             .from("books_queue")
@@ -122,56 +146,70 @@ export async function GET(request: Request) {
         await logPipeline(
           supabase,
           book.id,
-          "cover_fetch",
+          "research",
           "completed",
-          coverUrl ? `Cover fetched: ${coverUrl}` : "Cover generated"
+          coverUrl ? `Cover ready: ${coverUrl}` : "Cover generated"
         );
       }
     } catch (coverErr) {
       await logPipeline(
         supabase,
         book.id,
-        "cover_fetch",
+        "research",
         "warning",
         `Cover fetch notice: ${coverErr instanceof Error ? coverErr.message : String(coverErr)}`
       );
     }
 
-    // Stage 2: Content research
+    // Stage 2: Content research (capped at 12,000 chars)
+    currentStage = "research";
     let researchContent: string;
     try {
+      const rawLength = book.source_text?.trim().length || 0;
       researchContent = await researchBookContent(
         book.book_title,
-        book.author,
-        book.source_text
+        book.author || undefined,
+        book.source_text || undefined
       );
+      const condensedNote =
+        rawLength > researchContent.length
+          ? ` (condensed from ${rawLength} raw chars)`
+          : "";
       await logPipeline(
         supabase,
         book.id,
         "research",
         "completed",
-        `Research completed (${researchContent.length} chars analyzed)`
+        `Research completed (${researchContent.length} chars analyzed${condensedNote})`
       );
     } catch (researchErr) {
-      const errorMsg = researchErr instanceof Error ? researchErr.message : String(researchErr);
-      await supabase
-        .from("books_queue")
-        .update({
-          status: "failed",
-          error_message: `Research error: ${errorMsg}`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", book.id);
-      await logPipeline(supabase, book.id, "research", "failed", `Research failed: ${errorMsg}`);
-      return NextResponse.json({ error: "Research stage failed" }, { status: 500 });
+      const errorMsg = `Research stage failed: ${
+        researchErr instanceof Error ? researchErr.message : String(researchErr)
+      }`;
+      await markBookFailed(supabase, book.id, "research", errorMsg);
+      return NextResponse.json({ error: errorMsg }, { status: 500 });
     }
 
     // Stage 3: Script generation
+    currentStage = "script";
     try {
       const scriptResult = await generateScript(
         book.book_title,
         book.author || "Unknown",
-        researchContent
+        researchContent,
+        {
+          onModelAttempt: async (model, idx) => {
+            await logPipeline(
+              supabase,
+              book.id,
+              "script",
+              "started",
+              idx === 0
+                ? `Starting Marathi script generation (model: ${model})`
+                : `Retrying Marathi script generation with fallback (model: ${model})`
+            );
+          },
+        }
       );
 
       const baseUpdate = {
@@ -202,42 +240,24 @@ export async function GET(request: Request) {
         book.id,
         "script",
         "completed",
-        `Script generated: "${scriptResult.youtube_title}"`
+        `Script generated (${scriptResult.narration_segments.length} segments, ${scriptResult.script_marathi.length} chars) via ${scriptResult.modelUsed}: "${scriptResult.youtube_title}"`
       );
     } catch (scriptErr) {
-      const errorMsg = scriptErr instanceof Error ? scriptErr.message : String(scriptErr);
-      await supabase
-        .from("books_queue")
-        .update({
-          status: "failed",
-          error_message: `Script error: ${errorMsg}`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", book.id);
-      await logPipeline(supabase, book.id, "script", "failed", `Script generation failed: ${errorMsg}`);
-      return NextResponse.json({ error: "Script generation failed" }, { status: 500 });
+      const errorMsg = `Script generation failed: ${
+        scriptErr instanceof Error ? scriptErr.message : String(scriptErr)
+      }`;
+      await markBookFailed(supabase, book.id, "script", errorMsg);
+      return NextResponse.json({ error: errorMsg }, { status: 500 });
     }
 
     // Stage 4: Dispatch GitHub Actions worker
+    currentStage = "cron";
     const dispatchResult = await triggerVideoWorker(book.id);
     if (!dispatchResult.success) {
-      const errorMsg = dispatchResult.error || "GitHub Actions dispatch failed";
-      await supabase
-        .from("books_queue")
-        .update({
-          status: "failed",
-          error_message: errorMsg,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", book.id);
-
-      await logPipeline(
-        supabase,
-        book.id,
-        "dispatch",
-        "error",
-        `GitHub Actions dispatch failed: ${errorMsg}`
-      );
+      const errorMsg = `GitHub Actions dispatch failed (HTTP ${dispatchResult.statusCode || "unknown"}): ${
+        dispatchResult.error || "Dispatch failed"
+      }`;
+      await markBookFailed(supabase, book.id, "cron", errorMsg);
 
       return NextResponse.json(
         { error: errorMsg, actionsUrl: dispatchResult.actionsUrl },
@@ -256,7 +276,7 @@ export async function GET(request: Request) {
     await logPipeline(
       supabase,
       book.id,
-      "dispatch",
+      "cron",
       "completed",
       `Worker dispatched: ${dispatchResult.actionsUrl}`
     );
@@ -269,9 +289,14 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error("Cron daily error:", err);
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Internal server error" },
-      { status: 500 }
-    );
+    const errorMsg = err instanceof Error ? err.message : "Internal server error";
+    if (lockedBookId) {
+      try {
+        await markBookFailed(supabase, lockedBookId, currentStage, `Cron aborted: ${errorMsg}`);
+      } catch (failErr) {
+        console.error("Failed to record cron failure:", failErr);
+      }
+    }
+    return NextResponse.json({ error: errorMsg }, { status: 500 });
   }
 }

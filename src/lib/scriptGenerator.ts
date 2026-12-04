@@ -1,6 +1,11 @@
 import { Type } from '@google/genai';
-import { generateWithFallback } from './gemini';
+import { generateWithFallbackDetailed, GeminiAttemptOptions } from './gemini';
+import { condenseResearchContent, MAX_RESEARCH_CHARS } from './bookResearch';
 import type { GeneratedScript, NarrationSegment } from './types';
+
+export interface ScriptGenerationResult extends GeneratedScript {
+  modelUsed: string;
+}
 
 /**
  * Generate a natural, human-spoken Marathi YouTube narration script + emotional
@@ -10,13 +15,16 @@ export async function generateScript(
   bookTitle: string,
   author: string,
   researchContent: string,
-): Promise<GeneratedScript> {
+  attemptOptions: GeminiAttemptOptions = {},
+): Promise<ScriptGenerationResult> {
+  const safeResearch = condenseResearchContent(researchContent, MAX_RESEARCH_CHARS);
+
   const prompt = `You are a beloved, top-performing Marathi storyteller and podcaster known for turning life-changing books into deeply relatable, warm, and unforgettable Marathi audio-visual stories.
 
 Using the research below, produce a COMPLETE YouTube video package for the book "${bookTitle}" by ${author}.
 
 ## RESEARCH CONTENT
-${researchContent}
+${safeResearch}
 
 ## CRITICAL VOICE & MARATHI STYLE RULES (MUST FOLLOW)
 1. **Natural Spoken Marathi — NOT Textbook Translation:** Write the way a thoughtful, articulate Marathi friend talks over coffee or on a top Marathi podcast. Avoid stiff, literal English-to-Marathi word-for-word phrasing.
@@ -98,10 +106,14 @@ Each segment's "style" field must be an English vocal direction string for the T
     ],
   };
 
-  const rawText = await generateWithFallback(prompt, {
-    responseMimeType: 'application/json',
-    responseSchema,
-  });
+  const { text: rawText, model: modelUsed } = await generateWithFallbackDetailed(
+    prompt,
+    {
+      responseMimeType: 'application/json',
+      responseSchema,
+    },
+    attemptOptions,
+  );
 
   if (!rawText) {
     throw new Error('Gemini returned no output for script generation');
@@ -113,7 +125,16 @@ Each segment's "style" field must be an English vocal direction string for the T
     .replace(/\s*```$/i, '')
     .trim();
 
-  const parsed: GeneratedScript = JSON.parse(cleanedJson);
+  let parsed: GeneratedScript;
+  try {
+    parsed = JSON.parse(cleanedJson);
+  } catch (parseErr) {
+    throw new Error(
+      `Failed to parse Gemini script JSON (${modelUsed}): ${
+        parseErr instanceof Error ? parseErr.message : String(parseErr)
+      }`,
+    );
+  }
 
   // Clean each narration segment's spoken Marathi text
   const cleanedSegments: NarrationSegment[] = Array.isArray(parsed.narration_segments)
@@ -135,7 +156,14 @@ Each segment's "style" field must be an English vocal direction string for the T
       : cleanScript(parsed.script_marathi || '');
   parsed.youtube_title = cleanScript(parsed.youtube_title || '');
 
-  return parsed;
+  if (!parsed.script_marathi) {
+    throw new Error(`Gemini (${modelUsed}) generated an empty Marathi script`);
+  }
+
+  return {
+    ...parsed,
+    modelUsed,
+  };
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
