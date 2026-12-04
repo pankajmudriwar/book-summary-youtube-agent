@@ -185,7 +185,25 @@ export async function POST(request: Request) {
       researchContent = await researchBookContent(
         book.book_title,
         book.author || undefined,
-        book.source_text || undefined
+        book.source_text || undefined,
+        {
+          onModelAttempt: async (model, idx, retry) => {
+            if (retry === 0) {
+              await logPipeline(
+                supabase,
+                book.id,
+                "research",
+                "started",
+                idx === 0
+                  ? `Researching book content (model: ${model})`
+                  : `Researching book content via fallback (model: ${model})`
+              );
+            }
+          },
+          onWarning: async (warnMsg) => {
+            await logPipeline(supabase, book.id, "research", "warning", warnMsg);
+          },
+        }
       );
       const condensedNote =
         rawLength > researchContent.length
@@ -214,16 +232,21 @@ export async function POST(request: Request) {
         book.author || "Unknown",
         researchContent,
         {
-          onModelAttempt: async (model, idx) => {
-            await logPipeline(
-              supabase,
-              book.id,
-              "script",
-              "started",
-              idx === 0
-                ? `Starting Marathi script generation (model: ${model})`
-                : `Retrying Marathi script generation with fallback (model: ${model})`
-            );
+          onModelAttempt: async (model, idx, retry) => {
+            if (retry === 0) {
+              await logPipeline(
+                supabase,
+                book.id,
+                "script",
+                "started",
+                idx === 0
+                  ? `Starting Marathi script generation (model: ${model})`
+                  : `Switching Marathi script generation to fallback (model: ${model})`
+              );
+            }
+          },
+          onWarning: async (warnMsg) => {
+            await logPipeline(supabase, book.id, "script", "warning", warnMsg);
           },
         }
       );

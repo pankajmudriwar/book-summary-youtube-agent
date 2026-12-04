@@ -4,6 +4,7 @@ import { fetchBookCover, researchBookContent } from "@/lib/bookResearch";
 import { generateScript } from "@/lib/scriptGenerator";
 import { triggerVideoWorker } from "@/lib/github";
 import { checkSystemReadiness } from "@/lib/readiness";
+import { isTransientGeminiError } from "@/lib/gemini";
 
 export const maxDuration = 300;
 
@@ -100,30 +101,64 @@ export async function GET(request: Request) {
       });
     }
 
-    // Pick oldest pending book
-    const { data: book, error: bookError } = await supabase
+    // Select book:
+    // 1) Check if any book failed within the last 24h due to transient 503/429/timeout and retry_count < 3
+    // 2) Otherwise pick the oldest pending book
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recentFailedBooks } = await supabase
       .from("books_queue")
       .select("*")
-      .eq("status", "pending")
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .single();
+      .eq("status", "failed")
+      .lt("retry_count", 3)
+      .gte("updated_at", twentyFourHoursAgo)
+      .order("updated_at", { ascending: true });
 
-    if (bookError || !book) {
-      return NextResponse.json({ message: "No pending books in queue" });
+    const transientRetryCandidate = (recentFailedBooks || []).find((b) =>
+      b.error_message && isTransientGeminiError(b.error_message)
+    );
+
+    let book = transientRetryCandidate || null;
+    const isAutoRetry = Boolean(book);
+
+    if (!book) {
+      const { data: pendingBook } = await supabase
+        .from("books_queue")
+        .select("*")
+        .eq("status", "pending")
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .single();
+
+      book = pendingBook || null;
+    }
+
+    if (!book) {
+      return NextResponse.json({ message: "No pending books or retryable transient failures in queue" });
     }
 
     lockedBookId = book.id;
+    const nextRetryCount = isAutoRetry ? (book.retry_count || 0) + 1 : book.retry_count || 0;
 
-    // Lock book to researching
+    // Lock book to researching (increment retry_count if auto-retrying transient failure)
     await supabase
       .from("books_queue")
       .update({
         status: "researching",
         error_message: null,
+        retry_count: nextRetryCount,
         updated_at: new Date().toISOString(),
       })
       .eq("id", book.id);
+
+    if (isAutoRetry) {
+      await logPipeline(
+        supabase,
+        book.id,
+        "cron",
+        "warning",
+        `Auto-retrying transient failure (attempt ${nextRetryCount}/3) for "${book.book_title}". Previous error: ${book.error_message}`
+      );
+    }
 
     await logPipeline(
       supabase,
@@ -169,7 +204,25 @@ export async function GET(request: Request) {
       researchContent = await researchBookContent(
         book.book_title,
         book.author || undefined,
-        book.source_text || undefined
+        book.source_text || undefined,
+        {
+          onModelAttempt: async (model, idx, retry) => {
+            if (retry === 0) {
+              await logPipeline(
+                supabase,
+                book.id,
+                "research",
+                "started",
+                idx === 0
+                  ? `Researching book content (model: ${model})`
+                  : `Researching book content via fallback (model: ${model})`
+              );
+            }
+          },
+          onWarning: async (warnMsg) => {
+            await logPipeline(supabase, book.id, "research", "warning", warnMsg);
+          },
+        }
       );
       const condensedNote =
         rawLength > researchContent.length
@@ -198,16 +251,21 @@ export async function GET(request: Request) {
         book.author || "Unknown",
         researchContent,
         {
-          onModelAttempt: async (model, idx) => {
-            await logPipeline(
-              supabase,
-              book.id,
-              "script",
-              "started",
-              idx === 0
-                ? `Starting Marathi script generation (model: ${model})`
-                : `Retrying Marathi script generation with fallback (model: ${model})`
-            );
+          onModelAttempt: async (model, idx, retry) => {
+            if (retry === 0) {
+              await logPipeline(
+                supabase,
+                book.id,
+                "script",
+                "started",
+                idx === 0
+                  ? `Starting Marathi script generation (model: ${model})`
+                  : `Switching Marathi script generation to fallback (model: ${model})`
+              );
+            }
+          },
+          onWarning: async (warnMsg) => {
+            await logPipeline(supabase, book.id, "script", "warning", warnMsg);
           },
         }
       );

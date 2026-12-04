@@ -1,4 +1,4 @@
-import { generateWithFallback } from './gemini';
+import { generateWithFallback, GeminiAttemptOptions } from './gemini';
 import { getServerSupabase } from './supabase';
 
 // ─── Book Cover Fetching ─────────────────────────────────────────────────────
@@ -149,6 +149,7 @@ export async function researchBookContent(
   title: string,
   author?: string,
   sourceText?: string,
+  attemptOptions: GeminiAttemptOptions = {},
 ): Promise<string> {
   if (sourceText?.trim()) {
     return condenseResearchContent(sourceText, MAX_RESEARCH_CHARS);
@@ -166,7 +167,7 @@ Provide a focused, information-dense summary covering:
 
 Write in English. Keep total output concise and rich (under 10,000 characters) — this research will be used to generate a Marathi YouTube narration script.`;
 
-  const output = await generateWithFallback(prompt);
+  const output = await generateWithFallback(prompt, {}, attemptOptions);
   if (!output || !output.trim()) {
     throw new Error('Gemini returned empty output for book research');
   }

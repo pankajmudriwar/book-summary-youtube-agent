@@ -1,5 +1,5 @@
 import { Type } from '@google/genai';
-import { generateWithFallbackDetailed, GeminiAttemptOptions } from './gemini';
+import { generateWithFallback, GeminiAttemptOptions, GEMINI_MODELS } from './gemini';
 import { condenseResearchContent, MAX_RESEARCH_CHARS } from './bookResearch';
 import type { GeneratedScript, NarrationSegment } from './types';
 
@@ -106,13 +106,22 @@ Each segment's "style" field must be an English vocal direction string for the T
     ],
   };
 
-  const { text: rawText, model: modelUsed } = await generateWithFallbackDetailed(
+  let modelUsed: string = GEMINI_MODELS[0];
+  const rawText = await generateWithFallback(
     prompt,
     {
       responseMimeType: 'application/json',
       responseSchema,
     },
-    attemptOptions,
+    {
+      ...attemptOptions,
+      onSuccess: async (model) => {
+        modelUsed = model;
+        if (attemptOptions.onSuccess) {
+          await attemptOptions.onSuccess(model);
+        }
+      },
+    },
   );
 
   if (!rawText) {
