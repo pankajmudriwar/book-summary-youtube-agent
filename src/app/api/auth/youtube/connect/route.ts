@@ -16,11 +16,11 @@ export async function GET(request: Request) {
   const baseUrl = requestOrigin || process.env.NEXT_PUBLIC_APP_URL;
   const redirectUri = (queryRedirectUri || `${baseUrl}/api/auth/youtube/callback`).trim();
 
-  if (!clientId) {
+  if (!clientId || !clientSecret) {
     return NextResponse.json(
       {
         error:
-          "YouTube Client ID not provided. Enter your Client ID in Settings or configure YOUTUBE_CLIENT_ID.",
+          "YouTube Client ID and Client Secret are required. Enter both in Settings (Section 3) or configure YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET in Vercel.",
       },
       { status: 400 }
     );
@@ -45,16 +45,14 @@ export async function GET(request: Request) {
   const response = NextResponse.redirect(authUrl);
 
   // Store client_id, client_secret, and redirect_uri in temporary secure cookie for callback token exchange
-  if (clientId) {
-    const payload = JSON.stringify({ clientId, clientSecret, redirectUri });
-    response.cookies.set("yt_oauth_ctx", Buffer.from(payload).toString("base64"), {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      maxAge: 900, // 15 minutes
-      path: "/",
-    });
-  }
+  const payload = JSON.stringify({ clientId, clientSecret, redirectUri });
+  response.cookies.set("yt_oauth_ctx", Buffer.from(payload).toString("base64url"), {
+    httpOnly: true,
+    secure: redirectUri.startsWith("https://"),
+    sameSite: "lax",
+    maxAge: 900, // 15 minutes
+    path: "/",
+  });
 
   return response;
 }

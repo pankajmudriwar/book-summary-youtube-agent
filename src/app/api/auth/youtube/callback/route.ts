@@ -33,7 +33,8 @@ export async function GET(request: Request) {
   const match = cookieHeader.match(/yt_oauth_ctx=([^;]+)/);
   if (match && match[1]) {
     try {
-      const decoded = Buffer.from(decodeURIComponent(match[1]), "base64").toString("utf-8");
+      const rawCookie = decodeURIComponent(match[1]);
+      const decoded = Buffer.from(rawCookie, "base64url").toString("utf-8");
       const parsed = JSON.parse(decoded);
       if (!clientId && parsed.clientId) clientId = parsed.clientId;
       if (!clientSecret && parsed.clientSecret) clientSecret = parsed.clientSecret;
@@ -96,24 +97,38 @@ export async function GET(request: Request) {
 
     // Save tokens to agent_settings
     const supabase = getServerSupabase();
-    const updatePayload: Record<string, any> = {
+    const updatePayload: Record<string, string> = {
       youtube_channel_name: channelName,
       updated_at: new Date().toISOString(),
     };
 
     if (tokens.refresh_token) {
       updatePayload.youtube_refresh_token = tokens.refresh_token;
+    } else {
+      console.warn("Google OAuth token exchange succeeded without refresh_token");
+      return NextResponse.redirect(
+        `${baseUrl}/settings?youtube=error&message=no_refresh_token_returned_revoke_app_access_and_retry`
+      );
     }
 
-    const { error: dbError } = await supabase
+    const { data: updatedRow, error: dbError } = await supabase
       .from("agent_settings")
       .update(updatePayload)
-      .eq("id", 1);
+      .eq("id", 1)
+      .select("id")
+      .maybeSingle();
 
     if (dbError) {
       console.error("Failed to save YouTube tokens:", dbError);
       return NextResponse.redirect(
-        `${baseUrl}/settings?youtube=error&message=db_save_failed`
+        `${baseUrl}/settings?youtube=error&message=${encodeURIComponent(`db_save_failed: ${dbError.message}`)}`
+      );
+    }
+
+    if (!updatedRow) {
+      console.error("YouTube token update affected 0 rows (likely RLS blocked anon key; missing SUPABASE_SERVICE_ROLE_KEY)");
+      return NextResponse.redirect(
+        `${baseUrl}/settings?youtube=error&message=db_save_blocked_missing_SUPABASE_SERVICE_ROLE_KEY`
       );
     }
 
