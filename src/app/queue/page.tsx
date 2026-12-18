@@ -102,10 +102,10 @@ export default function QueuePage() {
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight flex items-center gap-2.5 mt-2">
             <ListVideo className="w-7 h-7 text-indigo-400" />
-            <span>Book Queue Studio</span>
+            <span>Video Queue Studio</span>
           </h1>
           <p className="text-sm text-zinc-400 mt-0.5">
-            Run any book on demand, edit metadata or Marathi scripts, inspect live logs, and clean up the queue
+            Run any topic on demand, edit metadata or Marathi scripts, inspect live logs, and clean up the queue
           </p>
         </div>
 
@@ -115,7 +115,7 @@ export default function QueuePage() {
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 transition-all shadow-lg shadow-indigo-600/25"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Single Book</span>
+            <span>Add Single Topic</span>
           </button>
 
           <button
@@ -123,7 +123,7 @@ export default function QueuePage() {
             className="px-3.5 py-2 rounded-xl bg-[#111114] hover:bg-[#18181D] border border-white/[0.08] hover:border-white/[0.15] text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-all shadow-sm"
           >
             <Layers className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Bulk Add (30+ Books)</span>
+            <span>Bulk Add (30+ Topics)</span>
           </button>
 
           <button
@@ -171,7 +171,7 @@ export default function QueuePage() {
           <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search by title, author, or keyword..."
+            placeholder="Search by topic or keyword..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
@@ -210,7 +210,7 @@ export default function QueuePage() {
           </div>
         ) : filteredBooks.length === 0 ? (
           <div className="p-12 text-center text-zinc-500 text-xs bg-[#111114] rounded-2xl border border-dashed border-white/[0.08] font-mono">
-            No books found matching the current criteria. Add books above to populate your publishing queue.
+            No topics found matching the current criteria. Add topics above to populate your publishing queue.
           </div>
         ) : (
           filteredBooks.map((book) => (

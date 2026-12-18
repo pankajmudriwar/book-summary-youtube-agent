@@ -9,6 +9,7 @@ import re
 import sys
 import json
 import platform
+from motion import storyboard
 import tempfile
 import subprocess
 from pathlib import Path
@@ -194,34 +195,18 @@ def generate_timestamps_proportional(script: str, duration: float) -> list[dict]
     return result
 
 
-def format_ass_time(seconds: float) -> str:
-    """Convert seconds to ASS timestamp format: H:MM:SS.CC"""
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = int(seconds % 60)
-    cs = int((seconds % 1) * 100)
-    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
-
-
-def generate_ass_file(phrases: list[dict], output_path: str, video_format: str = "16:9"):
+def generate_ass_file(phrases: list[dict], output_path: str, video_format: str = "16:9",
+                      segments=None, duration=None):
     """Generate ASS subtitle file with optimal Devanagari font styling."""
     font_name = "Nirmala UI" if platform.system() == "Windows" else "Noto Sans Devanagari"
 
-    if video_format == "16:9":
-        play_res_x, play_res_y = 1920, 1080
-        margin_l = 880   # Left margin (pushes text to right panel)
-        margin_r = 100   # Right margin
-        margin_v = 200   # Vertical margin
-        font_size = 52
-    else:  # 9:16
-        play_res_x, play_res_y = 1080, 1920
-        margin_l = 60
-        margin_r = 60
-        margin_v = 100
-        font_size = 46
+    play_res_x, play_res_y = (1080, 1920) if video_format == "9:16" else (1920, 1080)
+    margin_l = margin_r = 100
+    margin_v = 0
+    font_size = 64
 
     ass_content = f"""[Script Info]
-Title: Marathi Book Summary Captions
+Title: Marathi Finance Captions
 ScriptType: v4.00+
 PlayResX: {play_res_x}
 PlayResY: {play_res_y}
@@ -236,11 +221,8 @@ Style: Caption,{font_name},{font_size},&H00FFFFFF,&H000000FF,&H00000000,&H800000
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
-    for phrase in phrases:
-        start = format_ass_time(phrase["start"])
-        end = format_ass_time(phrase["end"])
-        text = phrase["text"].replace("\n", "\\N")
-        ass_content += f"Dialogue: 0,{start},{end},Caption,,0,0,0,,{text}\n"
+    ass_content += storyboard(phrases, segments, play_res_x, play_res_y,
+                              duration or float(phrases[-1]["end"]))
 
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(ass_content)
@@ -265,7 +247,7 @@ def main():
 
         script = clean_caption_script(script)
 
-        video_format = settings.get("video_format", "16:9")
+        video_format = book.get("video_format") or settings.get("video_format", "16:9")
 
         temp_dir = Path(tempfile.gettempdir())
         audio_path = str(temp_dir / f"narration_{book_id}.wav")
@@ -289,7 +271,7 @@ def main():
         log_pipeline(book_id, "captions", f"Generated {len(phrases)} synchronized caption phrases")
 
         ass_path = str(temp_dir / f"{book_id}.ass")
-        generate_ass_file(phrases, ass_path, video_format)
+        generate_ass_file(phrases, ass_path, video_format, book.get("narration_segments"), duration)
         log_pipeline(book_id, "captions", "ASS subtitle file created")
 
         subtitle_url = upload_to_storage(

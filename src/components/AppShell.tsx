@@ -44,7 +44,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-[#09090B] text-zinc-100">
       <Sidebar />
       <main className="md:pl-[260px] min-h-screen flex flex-col">
-        <div className="flex-1 p-4 md:p-8 max-w-7xl w-full mx-auto">
+        <div className="flex-1 p-4 pt-20 md:p-8 max-w-7xl w-full mx-auto">
           {children}
         </div>
       </main>

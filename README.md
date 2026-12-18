@@ -1,11 +1,21 @@
-# ============================================================
-# Marathi Book-Summary YouTube Agent
-# ============================================================
+# पैशांची शाळा · Marathi Finance Studio
 
-## Overview
-An autonomous daily YouTube publishing agent that creates Marathi book summary
-videos with voice-cloned narration, live Devanagari captions, and automatic
-YouTube uploads.
+Create Marathi finance lessons for Class 11 students. Select **Short** or **Full video** on the
+dashboard and click **Generate & upload** on a suggested topic or your own question. Each script
+suggests follow-up questions. The dashboard also includes starter topics and excludes queued titles.
+The worker narrates the script, animates scene graphics and captions, then uploads using the
+channel visibility in Settings. Keep visibility private for initial fact-checking. AI-generated
+calculations and comparisons need review. Leave daily automation off for manual publishing only.
+
+## Upgrading an existing studio
+
+Apply both 002 migrations if missing. The first narration segment stores video format and follow-up topics.
+The existing books_queue table retains your history. Remove unwanted pending titles before enabling
+daily automation. Deploy the web app and the worker together. GitHub dispatch uses the main branch.
+Queued topics without a format use the channel default when processing begins.
+
+Run `python worker/test_finance.py` with worker dependencies, FFmpeg with libass, and Noto Sans
+Devanagari installed to test both video layouts offline. This does not upload anything.
 
 ## Architecture
 ```
@@ -40,7 +50,7 @@ YouTube uploads.
 ## Quick Start
 
 ### 1. Environment Variables
-Copy `.env.example` to `.env.local` and fill in all values:
+Copy `.env.example` to `.env.local` and replace all example values. Generate fresh admin and cron secrets:
 ```bash
 cp .env.example .env.local
 ```
@@ -52,9 +62,9 @@ npm run dev
 ```
 
 ### 3. Set Up Supabase
-Run the migration in your Supabase SQL Editor:
+Run all SQL migrations in filename order in the Supabase SQL Editor:
 ```sql
--- Copy contents of supabase/migrations/001_initial_schema.sql
+-- supabase/migrations/001 through 002, including both 002 files
 ```
 
 ### 4. Deploy to Vercel

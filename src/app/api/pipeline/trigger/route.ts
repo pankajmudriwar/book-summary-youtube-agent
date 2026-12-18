@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase";
 import { verifyAdmin } from "@/lib/auth";
-import { fetchBookCover, researchBookContent } from "@/lib/bookResearch";
+import { researchLesson } from "@/lib/financeResearch";
 import { generateScript } from "@/lib/scriptGenerator";
 import { triggerVideoWorker } from "@/lib/github";
 import { checkSystemReadiness } from "@/lib/readiness";
@@ -79,17 +79,33 @@ export async function POST(request: Request) {
     // 2. Parse optional { bookId, book_id, force }
     let targetBookId: string | undefined;
     let force = false;
+    let idea: { topic: string; format: string } | undefined;
     try {
-      const body = await request.json();
+      const text = await request.text();
+      const body = text.trim() ? JSON.parse(text) : {};
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
       targetBookId = body.bookId || body.book_id;
       force = Boolean(body.force);
+      if ("topic" in body) {
+        if (typeof body.topic !== "string" || !body.topic.trim() || body.topic.length > 180 ||
+            !["9:16", "16:9"].includes(body.format)) {
+          return NextResponse.json({ error: "Invalid topic or format" }, { status: 400 });
+        }
+        idea = { topic: body.topic.trim(), format: body.format };
+      }
     } catch {
-      // Empty body is fine — will pick oldest pending
+      return NextResponse.json({ error: "Invalid pipeline request" }, { status: 400 });
     }
 
     let book;
 
-    if (targetBookId) {
+    if (idea) {
+      const { data, error } = await supabase.from("books_queue")
+        .insert({ book_title: idea.topic, narration_segments: [{ video_format: idea.format }], status: "pending" })
+        .select().single();
+      if (error) throw new Error(error.message);
+      book = data;
+    } else if (targetBookId) {
       const { data, error } = await supabase
         .from("books_queue")
         .select("*")
@@ -97,14 +113,14 @@ export async function POST(request: Request) {
         .single();
 
       if (error || !data) {
-        return NextResponse.json({ error: "Book not found" }, { status: 404 });
+        return NextResponse.json({ error: "Topic not found" }, { status: 404 });
       }
 
       const runnableWithoutForce = ["pending", "failed"].includes(data.status);
       if (!runnableWithoutForce && !force) {
         return NextResponse.json(
           {
-            error: `Book "${data.book_title}" is currently in '${data.status}' status. Reset it first or pass force: true.`,
+            error: `Topic "${data.book_title}" is currently in '${data.status}' status. Reset it first or pass force: true.`,
           },
           { status: 409 }
         );
@@ -122,24 +138,27 @@ export async function POST(request: Request) {
 
       if (error || !data) {
         return NextResponse.json(
-          { error: "No pending books in queue" },
+          { error: "No pending topics in queue" },
           { status: 404 }
         );
       }
       book = data;
     }
 
-    lockedBookId = book.id;
+    const format = book.narration_segments?.[0]?.video_format || settings?.video_format || "16:9";
 
     // 3. Lock book to researching
-    await supabase
+    const { data: claimed, error: claimError } = await supabase
       .from("books_queue")
       .update({
         status: "researching",
         error_message: null,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", book.id);
+      .eq("id", book.id).eq("status", book.status).select("id").maybeSingle();
+    if (claimError) throw new Error(claimError.message);
+    if (!claimed) return NextResponse.json({ error: "Already claimed" }, { status: 409 });
+    lockedBookId = book.id;
 
     await logPipeline(
       supabase,
@@ -149,42 +168,12 @@ export async function POST(request: Request) {
       `Pipeline triggered for: "${book.book_title}"${force ? " (forced run)" : ""}`
     );
 
-    // 4. Stage 1: Fetch book cover if missing
-    try {
-      if (!book.cover_image_url) {
-        const coverUrl = await fetchBookCover(book.book_title, book.author || undefined);
-        if (coverUrl) {
-          await supabase
-            .from("books_queue")
-            .update({ cover_image_url: coverUrl, updated_at: new Date().toISOString() })
-            .eq("id", book.id);
-        }
-        await logPipeline(
-          supabase,
-          book.id,
-          "research",
-          "completed",
-          coverUrl ? `Cover ready: ${coverUrl}` : "Typographic cover generated"
-        );
-      }
-    } catch (coverErr) {
-      await logPipeline(
-        supabase,
-        book.id,
-        "research",
-        "warning",
-        `Cover fetch non-fatal notice: ${coverErr instanceof Error ? coverErr.message : String(coverErr)}`
-      );
-    }
-
-    // 5. Stage 2: Content research (capped at 12,000 chars)
     currentStage = "research";
     let researchContent: string;
     try {
       const rawLength = book.source_text?.trim().length || 0;
-      researchContent = await researchBookContent(
+      researchContent = await researchLesson(
         book.book_title,
-        book.author || undefined,
         book.source_text || undefined,
         {
           onModelAttempt: async (model, idx, retry) => {
@@ -195,8 +184,8 @@ export async function POST(request: Request) {
                 "research",
                 "started",
                 idx === 0
-                  ? `Researching book content (model: ${model})`
-                  : `Researching book content via fallback (model: ${model})`
+                  ? `Planning finance lesson (model: ${model})`
+                  : `Planning finance lesson via fallback (model: ${model})`
               );
             }
           },
@@ -229,7 +218,7 @@ export async function POST(request: Request) {
     try {
       const scriptResult = await generateScript(
         book.book_title,
-        book.author || "Unknown",
+        format,
         researchContent,
         {
           onModelAttempt: async (model, idx, retry) => {
@@ -264,13 +253,13 @@ export async function POST(request: Request) {
         .from("books_queue")
         .update({
           ...baseUpdate,
-          narration_segments: scriptResult.narration_segments,
+          narration_segments: scriptResult.narration_segments.map((segment, index) =>
+            index === 0 ? { ...segment, video_format: format, next_topics: scriptResult.next_topics } : segment
+          ),
         })
         .eq("id", book.id);
 
-      if (scriptUpdateErr && scriptUpdateErr.message?.includes("narration_segments")) {
-        await supabase.from("books_queue").update(baseUpdate).eq("id", book.id);
-      } else if (scriptUpdateErr) {
+      if (scriptUpdateErr) {
         throw new Error(scriptUpdateErr.message);
       }
 

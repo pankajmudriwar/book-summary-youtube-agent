@@ -11,8 +11,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Marathi YT Studio — Autonomous Channel Studio",
-  description: "Autonomous Marathi Book Summary Content Creation & Publishing Studio",
+  title: "पैशांची शाळा — Marathi Finance Studio",
+  description: "Autonomous Marathi Finance Content Creation & Publishing Studio",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

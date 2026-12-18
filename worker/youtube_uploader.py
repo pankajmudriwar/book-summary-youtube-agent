@@ -56,7 +56,7 @@ def upload_video(youtube, video_path: str, title: str, description: str,
         "snippet": {
             "title": title[:100],  # YouTube title limit
             "description": description[:5000],
-            "tags": tags[:30] if tags else ["Marathi", "Book Summary", "Self Help"],
+            "tags": tags[:30] if tags else ["Marathi", "Finance", "Financial Literacy"],
             "categoryId": "27",  # Education
             "defaultAudioLanguage": "mr",
             "defaultLanguage": "mr",
@@ -119,7 +119,7 @@ def main():
         log_pipeline(book_id, "upload", f"YouTube API authenticated for channel '{channel_name}'")
 
         # Get metadata
-        title = book.get("youtube_title") or book.get("book_title") or "Book Summary"
+        title = book.get("youtube_title") or book.get("book_title") or "Marathi Finance"
         description = book.get("youtube_description") or ""
         tags = book.get("youtube_tags") or []
         privacy = settings.get("youtube_privacy_status", "private")

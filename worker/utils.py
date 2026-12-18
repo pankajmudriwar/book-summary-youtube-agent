@@ -62,7 +62,11 @@ def get_book(book_id: str) -> dict:
     rows = supabase_get("books_queue", {"id": f"eq.{book_id}", "select": "*"})
     if not rows:
         raise ValueError(f"Book {book_id} not found")
-    return rows[0]
+    book = rows[0]
+    scenes = book.get("narration_segments")
+    if isinstance(scenes, list) and scenes and isinstance(scenes[0], dict):
+        book["video_format"] = scenes[0].get("video_format")
+    return book
 
 
 def get_settings() -> dict:

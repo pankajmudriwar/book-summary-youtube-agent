@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import type { Book } from "@/lib/types";
-import { X, Pencil, Save, Image as ImageIcon } from "lucide-react";
+import { X, Pencil, Save } from "lucide-react";
 
 interface EditBookModalProps {
   book: Book | null;
@@ -18,8 +18,6 @@ export default function EditBookModal({
   onSaved,
 }: EditBookModalProps) {
   const [bookTitle, setBookTitle] = useState("");
-  const [author, setAuthor] = useState("");
-  const [coverImageUrl, setCoverImageUrl] = useState("");
   const [sourceText, setSourceText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,8 +25,6 @@ export default function EditBookModal({
   useEffect(() => {
     if (book && isOpen) {
       setBookTitle(book.book_title || "");
-      setAuthor(book.author || "");
-      setCoverImageUrl(book.cover_image_url || "");
       setSourceText(book.source_text || "");
       setError(null);
     }
@@ -40,7 +36,7 @@ export default function EditBookModal({
     e.preventDefault();
     if (!book) return;
     if (!bookTitle.trim()) {
-      setError("Book title is required");
+      setError("Topic is required");
       return;
     }
 
@@ -53,8 +49,6 @@ export default function EditBookModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           book_title: bookTitle.trim(),
-          author: author.trim() || null,
-          cover_image_url: coverImageUrl.trim() || null,
           source_text: sourceText.trim() || null,
         }),
       });
@@ -83,10 +77,10 @@ export default function EditBookModal({
             </div>
             <div>
               <h2 className="text-base font-semibold text-white tracking-tight">
-                Edit Book Metadata
+                Edit Topic
               </h2>
               <p className="text-[11px] text-zinc-400 font-mono">
-                Fix title typos, author name, cover URL, or source notes
+                Edit the topic or supporting notes
               </p>
             </div>
           </div>
@@ -108,48 +102,16 @@ export default function EditBookModal({
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 font-mono">
-              Book Title <span className="text-rose-400">*</span>
+              Finance Topic <span className="text-rose-400">*</span>
             </label>
             <input
               type="text"
               required
               value={bookTitle}
               onChange={(e) => setBookTitle(e.target.value)}
-              placeholder="e.g. As a Man Thinketh"
+              placeholder="उदा. चक्रवाढ व्याज कसं काम करतं?"
               className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl px-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 font-mono">
-              Author
-            </label>
-            <input
-              type="text"
-              value={author}
-              onChange={(e) => setAuthor(e.target.value)}
-              placeholder="e.g. James Allen"
-              className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl px-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 font-mono">
-              Cover Image URL (Optional)
-            </label>
-            <div className="relative">
-              <ImageIcon
-                size={14}
-                className="text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"
-              />
-              <input
-                type="url"
-                value={coverImageUrl}
-                onChange={(e) => setCoverImageUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl pl-9 pr-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors font-mono"
-              />
-            </div>
           </div>
 
           <div>
@@ -160,7 +122,7 @@ export default function EditBookModal({
               rows={5}
               value={sourceText}
               onChange={(e) => setSourceText(e.target.value)}
-              placeholder="Optional book notes, chapters, or summary source text..."
+              placeholder="Optional examples, facts or sources..."
               className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl p-3.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors leading-relaxed"
             />
           </div>

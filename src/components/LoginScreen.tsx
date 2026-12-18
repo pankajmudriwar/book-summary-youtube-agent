@@ -53,7 +53,7 @@ export default function LoginScreen({ onSuccess }: LoginScreenProps) {
             Marathi YT Studio
           </h1>
           <p className="text-xs text-zinc-400 mt-1 font-mono">
-            Autonomous Book-Summary Pipeline
+            Marathi Finance Channel
           </p>
         </div>
 
@@ -107,7 +107,7 @@ export default function LoginScreen({ onSuccess }: LoginScreenProps) {
 
         <div className="mt-6 pt-4 border-t border-white/[0.06] text-center">
           <p className="text-[10px] text-zinc-600 font-mono">
-            Protected Admin Area · Marathi Book Summary Studio
+            Protected Admin Area · Marathi Finance Studio
           </p>
         </div>
       </div>

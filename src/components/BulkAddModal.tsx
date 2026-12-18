@@ -24,7 +24,7 @@ export default function BulkAddModal({ isOpen, onClose, onSuccess }: BulkAddModa
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (titles.length === 0) {
-      setError("Please enter at least one book title");
+      setError("Please enter at least one topic");
       return;
     }
 
@@ -62,8 +62,8 @@ export default function BulkAddModal({ isOpen, onClose, onSuccess }: BulkAddModa
               <Layers size={16} />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-white tracking-tight">Bulk Add Book Titles</h2>
-              <p className="text-[11px] text-zinc-400 font-mono">Queue up to 30+ books for autonomous daily publishing</p>
+              <h2 className="text-base font-semibold text-white tracking-tight">Bulk Add Finance Topics</h2>
+              <p className="text-[11px] text-zinc-400 font-mono">Queue up to 30+ topics for autonomous daily publishing</p>
             </div>
           </div>
           <button
@@ -85,15 +85,15 @@ export default function BulkAddModal({ isOpen, onClose, onSuccess }: BulkAddModa
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 font-mono">
-                Book Titles (One per line)
+                Finance Topics (One per line)
               </label>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 font-mono font-medium">
-                {titles.length} {titles.length === 1 ? "book" : "books"} detected
+                {titles.length} {titles.length === 1 ? "topic" : "topics"} detected
               </span>
             </div>
             <textarea
               rows={10}
-              placeholder={`Atomic Habits\nPsychology of Money\nश्रीमंत योगी\nमृत्युंजय\nश्यामची आई\nThink and Grow Rich\nRich Dad Poor Dad\nइकिगाई`}
+              placeholder={`महागाई म्हणजे काय?\nबचत कशी करायची?\nचक्रवाढ व्याज`}
               value={text}
               onChange={(e) => setText(e.target.value)}
               className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl p-3.5 text-xs font-mono text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-indigo-500 transition-colors leading-relaxed"
@@ -120,10 +120,10 @@ export default function BulkAddModal({ isOpen, onClose, onSuccess }: BulkAddModa
               {loading ? (
                 <>
                   <span className="w-3.5 h-3.5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                  <span>Adding {titles.length} books...</span>
+                  <span>Adding {titles.length} topics...</span>
                 </>
               ) : (
-                <span>Add {titles.length} Books to Queue</span>
+                <span>Add {titles.length} Topics to Queue</span>
               )}
             </button>
           </div>

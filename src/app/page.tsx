@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import FinanceIdeas, { type Idea } from "@/components/FinanceIdeas";
 import Link from "next/link";
 import type { Book, AgentSettings } from "@/lib/types";
 import PipelineTracker from "@/components/PipelineTracker";
@@ -85,7 +86,7 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, [activeBook?.id, activeBook?.status]);
 
-  async function handleRunPipelineNow(bookId?: string) {
+  async function handleRunPipelineNow(bookId?: string, idea?: Idea) {
     if (bookId) {
       setRunningBookId(bookId);
     } else {
@@ -96,12 +97,12 @@ export default function DashboardPage() {
       const res = await fetch("/api/pipeline/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bookId ? { bookId } : {}),
+        body: JSON.stringify(idea ?? (bookId ? { bookId } : {})),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Failed to trigger pipeline");
+        throw new Error(data.missing?.join(" · ") || data.error || "Failed to trigger pipeline");
       }
 
       setTriggerMessage({
@@ -109,7 +110,7 @@ export default function DashboardPage() {
         text:
           data.message ||
           `Pipeline triggered successfully for "${
-            data.book_title || data.book?.book_title || "next book in queue"
+            data.book_title || data.book?.book_title || "next topic in queue"
           }"`,
       });
       loadData();
@@ -159,7 +160,7 @@ export default function DashboardPage() {
       if (res.ok) {
         setTriggerMessage({
           type: "success",
-          text: "Book reset to pending status. You can now run the pipeline again.",
+          text: "Topic reset to pending status. You can now run the pipeline again.",
         });
         loadData();
       } else {
@@ -232,18 +233,18 @@ export default function DashboardPage() {
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-              Autonomous Marathi Channel Studio
+              Marathi Finance Studio
             </span>
             <span className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              Production v1.2
+              Education
             </span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-white mt-2 tracking-tight">
-            Production Dashboard
+            पैशांची शाळा
           </h1>
           <p className="text-sm text-zinc-400 mt-0.5">
-            Overview of queue, automated pipeline, and published book summaries
+            Everyday finance for Class 11 students · Animated Marathi lessons and Shorts
           </p>
         </div>
 
@@ -254,7 +255,7 @@ export default function DashboardPage() {
             className="px-3.5 py-2 rounded-xl bg-[#111114] hover:bg-[#18181D] border border-white/[0.08] hover:border-white/[0.15] text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-all shadow-sm"
           >
             <Plus className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Add Book</span>
+            <span>Queue topic</span>
           </button>
 
           <button
@@ -278,12 +279,15 @@ export default function DashboardPage() {
             ) : (
               <>
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Run Pipeline Now</span>
+                <span>Generate &amp; upload next</span>
               </>
             )}
           </button>
         </div>
       </div>
+
+      <FinanceIdeas books={books} busy={triggering || !!activeBook || !!runningBookId}
+        privacy={settings?.youtube_privacy_status} run={idea => handleRunPipelineNow(undefined, idea)} />
 
       {/* Pre-Flight Warning Banner if Setup Incomplete */}
       {isSetupIncomplete && (
@@ -372,7 +376,7 @@ export default function DashboardPage() {
             {pendingBooks.length}
           </div>
           <p className="text-xs text-zinc-500 mt-1">
-            Books waiting in publishing queue
+            Topics waiting in publishing queue
           </p>
         </div>
 
@@ -538,7 +542,7 @@ export default function DashboardPage() {
                     {activeBook.book_title}
                   </h3>
                   <p className="text-xs text-zinc-400 truncate">
-                    {activeBook.author ? `by ${activeBook.author}` : "Marathi Summary Pipeline"}
+                    {activeBook.video_format === "9:16" ? "Short" : activeBook.video_format === "16:9" ? "Full video" : "Channel default"}
                   </p>
                   <span className="text-[10px] font-mono text-indigo-400 mt-1 block">
                     Last state change: {formatTimeSafe(activeBook.updated_at)}
@@ -594,10 +598,10 @@ export default function DashboardPage() {
           <div className="py-10 text-center text-zinc-500 text-xs border border-dashed border-white/[0.08] rounded-xl flex flex-col items-center justify-center gap-2">
             <Radio className="w-6 h-6 text-zinc-600 mb-1" />
             <span className="font-medium text-zinc-400">
-              Pipeline Idle — No book currently in progress
+              Pipeline Idle — No lesson currently in progress
             </span>
             <p className="text-zinc-500 max-w-sm text-center">
-              Click &quot;Run Pipeline Now&quot; above to process the next book waiting in queue,
+              Click &quot;Generate &amp; upload next&quot; above to process the next topic waiting in queue,
               or wait for daily automation at 04:00 UTC.
             </p>
           </div>
@@ -627,7 +631,7 @@ export default function DashboardPage() {
 
         {pendingBooks.length === 0 ? (
           <div className="py-8 text-center text-zinc-500 text-xs border border-dashed border-white/[0.08] rounded-xl font-mono">
-            No pending books waiting in queue. Click &quot;Add Book&quot; above to queue your next summary.
+            No pending topics waiting in queue. Click &quot;Queue topic&quot; above to queue your next lesson.
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -660,7 +664,7 @@ export default function DashboardPage() {
                         {book.book_title}
                       </h3>
                       <p className="text-xs text-zinc-400 truncate">
-                        {book.author ? `by ${book.author}` : "Author not specified"}
+                        {book.video_format === "9:16" ? "Short" : book.video_format === "16:9" ? "Full video" : "Channel default"}
                       </p>
                     </div>
                   </div>
@@ -672,7 +676,7 @@ export default function DashboardPage() {
                       disabled={isRunningThis || isDeletingThis || triggering || !!activeBook}
                       title={
                         activeBook
-                          ? "Another book is currently active"
+                          ? "Another lesson is currently active"
                           : `Run "${book.book_title}" now`
                       }
                       className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
@@ -780,7 +784,7 @@ export default function DashboardPage() {
                         {book.youtube_title || book.book_title}
                       </h3>
                       <p className="text-xs text-zinc-400 mt-1 truncate">
-                        {book.author ? `by ${book.author}` : "Marathi Summary"}
+                        {book.video_format === "9:16" ? "Short" : book.video_format === "16:9" ? "Full video" : "Channel default"}
                       </p>
                       <p className="text-[10px] font-mono text-zinc-500 mt-1">
                         {formatDateSafe(book.published_at)}

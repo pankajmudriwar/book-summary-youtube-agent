@@ -165,7 +165,7 @@ export default function BookRow({
       const res = await fetch(`/api/books/${book.id}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Failed to delete book");
+        throw new Error(data.error || "Failed to delete topic");
       }
       setConfirmDelete(false);
       onDeleted?.(book.id, book.book_title);
@@ -197,7 +197,7 @@ export default function BookRow({
             />
           ) : (
             <div className="w-12 h-16 rounded-xl bg-[#18181D] border border-white/[0.08] flex items-center justify-center text-zinc-500 text-[10px] text-center p-1 shrink-0 font-mono">
-              No Cover
+              ₹
             </div>
           )}
 
@@ -210,7 +210,7 @@ export default function BookRow({
             </div>
 
             <p className="text-xs text-zinc-400 mt-1 truncate">
-              {book.author ? `by ${book.author}` : "Author not specified"} • Added{" "}
+              {book.video_format === "9:16" ? "Short" : book.video_format === "16:9" ? "Full video" : "Channel default"} • Added{" "}
               {book.created_at
                 ? (() => {
                     try {
@@ -279,10 +279,10 @@ export default function BookRow({
             disabled={anyBusy}
             title={
               isActive
-                ? "Force re-run pipeline for this book"
+                ? "Force re-run pipeline for this topic"
                 : book.status === "published"
-                ? "Re-run pipeline for this book"
-                : "Run pipeline now for this exact book"
+                ? "Re-run pipeline for this topic"
+                : "Run pipeline now for this topic"
             }
             className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-medium flex items-center gap-1.5 transition-all disabled:opacity-50"
           >
@@ -299,12 +299,12 @@ export default function BookRow({
             )}
           </button>
 
-          {/* Edit Book Metadata */}
+          {/* Edit Topic */}
           <button
             type="button"
             onClick={() => setEditModalOpen(true)}
             disabled={anyBusy}
-            title="Edit title, author, cover URL, or source notes"
+            title="Edit topic or lesson notes"
             className="px-2.5 py-1.5 rounded-xl bg-[#09090B] hover:bg-[#18181D] text-zinc-300 hover:text-white border border-white/[0.08] text-xs font-mono flex items-center gap-1.5 transition-colors disabled:opacity-50"
           >
             <Pencil className="w-3.5 h-3.5 text-zinc-400" />
@@ -331,7 +331,7 @@ export default function BookRow({
               type="button"
               onClick={() => setConfirmDelete(true)}
               disabled={anyBusy}
-              title="Remove book from queue"
+              title="Remove topic from queue"
               className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs transition-colors disabled:opacity-50"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -512,7 +512,7 @@ export default function BookRow({
                 </div>
               ) : logs.length === 0 ? (
                 <div className="py-6 text-center text-xs text-zinc-500 italic font-mono border border-dashed border-white/[0.08] rounded-xl">
-                  No pipeline logs recorded for this book yet.
+                  No pipeline logs recorded for this topic yet.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto font-mono text-xs">

@@ -17,7 +17,7 @@ import type { SystemReadiness } from "@/lib/types";
 
 const navItems = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/queue", label: "Book Queue", icon: ListVideo },
+  { href: "/queue", label: "Video Queue", icon: ListVideo },
   { href: "/settings", label: "Studio Settings", icon: Settings },
 ];
 

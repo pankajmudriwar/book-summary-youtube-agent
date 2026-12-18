@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase";
-import { fetchBookCover, researchBookContent } from "@/lib/bookResearch";
+import { researchLesson } from "@/lib/financeResearch";
 import { generateScript } from "@/lib/scriptGenerator";
 import { triggerVideoWorker } from "@/lib/github";
 import { checkSystemReadiness } from "@/lib/readiness";
@@ -133,14 +133,14 @@ export async function GET(request: Request) {
     }
 
     if (!book) {
-      return NextResponse.json({ message: "No pending books or retryable transient failures in queue" });
+      return NextResponse.json({ message: "No pending topics or retryable transient failures in queue" });
     }
 
-    lockedBookId = book.id;
+    const format = book.narration_segments?.[0]?.video_format || settings?.video_format || "16:9";
     const nextRetryCount = isAutoRetry ? (book.retry_count || 0) + 1 : book.retry_count || 0;
 
     // Lock book to researching (increment retry_count if auto-retrying transient failure)
-    await supabase
+    const { data: claimed, error: claimError } = await supabase
       .from("books_queue")
       .update({
         status: "researching",
@@ -148,7 +148,10 @@ export async function GET(request: Request) {
         retry_count: nextRetryCount,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", book.id);
+      .eq("id", book.id).eq("status", book.status).select("id").maybeSingle();
+    if (claimError) throw new Error(claimError.message);
+    if (!claimed) return NextResponse.json({ error: "Already claimed" }, { status: 409 });
+    lockedBookId = book.id;
 
     if (isAutoRetry) {
       await logPipeline(
@@ -168,42 +171,12 @@ export async function GET(request: Request) {
       `Daily cron triggered for: "${book.book_title}"`
     );
 
-    // Stage 1: Fetch book cover
-    try {
-      if (!book.cover_image_url) {
-        const coverUrl = await fetchBookCover(book.book_title, book.author || undefined);
-        if (coverUrl) {
-          await supabase
-            .from("books_queue")
-            .update({ cover_image_url: coverUrl, updated_at: new Date().toISOString() })
-            .eq("id", book.id);
-        }
-        await logPipeline(
-          supabase,
-          book.id,
-          "research",
-          "completed",
-          coverUrl ? `Cover ready: ${coverUrl}` : "Cover generated"
-        );
-      }
-    } catch (coverErr) {
-      await logPipeline(
-        supabase,
-        book.id,
-        "research",
-        "warning",
-        `Cover fetch notice: ${coverErr instanceof Error ? coverErr.message : String(coverErr)}`
-      );
-    }
-
-    // Stage 2: Content research (capped at 12,000 chars)
     currentStage = "research";
     let researchContent: string;
     try {
       const rawLength = book.source_text?.trim().length || 0;
-      researchContent = await researchBookContent(
+      researchContent = await researchLesson(
         book.book_title,
-        book.author || undefined,
         book.source_text || undefined,
         {
           onModelAttempt: async (model, idx, retry) => {
@@ -214,8 +187,8 @@ export async function GET(request: Request) {
                 "research",
                 "started",
                 idx === 0
-                  ? `Researching book content (model: ${model})`
-                  : `Researching book content via fallback (model: ${model})`
+                  ? `Planning finance lesson (model: ${model})`
+                  : `Planning finance lesson via fallback (model: ${model})`
               );
             }
           },
@@ -248,7 +221,7 @@ export async function GET(request: Request) {
     try {
       const scriptResult = await generateScript(
         book.book_title,
-        book.author || "Unknown",
+        format,
         researchContent,
         {
           onModelAttempt: async (model, idx, retry) => {
@@ -283,13 +256,13 @@ export async function GET(request: Request) {
         .from("books_queue")
         .update({
           ...baseUpdate,
-          narration_segments: scriptResult.narration_segments,
+          narration_segments: scriptResult.narration_segments.map((segment, index) =>
+            index === 0 ? { ...segment, video_format: format, next_topics: scriptResult.next_topics } : segment
+          ),
         })
         .eq("id", book.id);
 
-      if (scriptUpdateErr && scriptUpdateErr.message?.includes("narration_segments")) {
-        await supabase.from("books_queue").update(baseUpdate).eq("id", book.id);
-      } else if (scriptUpdateErr) {
+      if (scriptUpdateErr) {
         throw new Error(scriptUpdateErr.message);
       }
 

@@ -20,6 +20,9 @@ export type PipelineStage =
   | 'upload';
 
 export interface NarrationSegment {
+  visual?: 'wallet' | 'shield' | 'time' | 'coin';
+  headline?: string;
+  comparison?: { label: string; rupees: number }[];
   section: string;
   style: string;
   text_marathi: string;
@@ -37,7 +40,9 @@ export type GeminiTtsModel =
 // ─── Database Table Interfaces ───────────────────────────────────────────────
 
 export interface Book {
+  next_topics?: string[];
   id: string;
+  video_format?: "16:9" | "9:16" | null;
   book_title: string;
   author: string | null;
   language: string;
@@ -127,6 +132,7 @@ export interface DashboardStats {
 // ─── Script Generator Output ─────────────────────────────────────────────────
 
 export interface GeneratedScript {
+  next_topics: string[];
   youtube_title: string;
   youtube_description: string;
   youtube_tags: string[];

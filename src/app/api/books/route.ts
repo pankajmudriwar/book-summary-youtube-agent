@@ -26,7 +26,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json(data);
+  // Keep the storyboard and its publishing options together in the existing JSON column.
+  return NextResponse.json(data.map(row => ({
+    ...row,
+    video_format: row.narration_segments?.[0]?.video_format,
+    next_topics: row.narration_segments?.[0]?.next_topics ?? [],
+  })));
 }
 
 export async function POST(request: Request) {
