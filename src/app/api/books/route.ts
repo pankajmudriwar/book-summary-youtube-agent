@@ -26,12 +26,20 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // Keep the storyboard and its publishing options together in the existing JSON column.
-  return NextResponse.json(data.map(row => ({
-    ...row,
-    video_format: row.narration_segments?.[0]?.video_format,
-    next_topics: row.narration_segments?.[0]?.next_topics ?? [],
-  })));
+  const legacy = new Map();
+  if (data.length && !("narration_segments" in data[0])) {
+    const { data: logs, error: logError } = await supabase.from("pipeline_logs")
+      .select("book_id,first_scene:metadata->scenes->0")
+      .eq("status", "storyboard").order("created_at", { ascending: false });
+    if (logError) return NextResponse.json({ error: logError.message }, { status: 500 });
+    for (const log of logs) {
+      if (!legacy.has(log.book_id)) legacy.set(log.book_id, log.first_scene);
+    }
+  }
+  return NextResponse.json(data.map(row => {
+    const scene = row.narration_segments?.[0] ?? legacy.get(row.id);
+    return { ...row, video_format: scene?.video_format, next_topics: scene?.next_topics ?? [] };
+  }));
 }
 
 export async function POST(request: Request) {

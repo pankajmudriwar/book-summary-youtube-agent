@@ -266,9 +266,9 @@ export default function DashboardPage() {
             <span>Bulk Add</span>
           </button>
 
-          <button
-            onClick={() => handleRunPipelineNow()}
-            disabled={triggering || pendingBooks.length === 0 || !!activeBook}
+          {pendingBooks.length > 0 && <button
+            onClick={() => handleRunPipelineNow(pendingBooks[0].id)}
+            disabled={triggering || !!runningBookId || !!activeBook}
             className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-2 transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-indigo-500/35"
           >
             {triggering ? (
@@ -279,10 +279,10 @@ export default function DashboardPage() {
             ) : (
               <>
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Generate &amp; upload next</span>
+                <span>Run oldest queued topic</span>
               </>
             )}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -601,7 +601,7 @@ export default function DashboardPage() {
               Pipeline Idle — No lesson currently in progress
             </span>
             <p className="text-zinc-500 max-w-sm text-center">
-              Click &quot;Generate &amp; upload next&quot; above to process the next topic waiting in queue,
+              Choose a finance topic above and click Generate &amp; upload,
               or wait for daily automation at 04:00 UTC.
             </p>
           </div>
@@ -631,7 +631,7 @@ export default function DashboardPage() {
 
         {pendingBooks.length === 0 ? (
           <div className="py-8 text-center text-zinc-500 text-xs border border-dashed border-white/[0.08] rounded-xl font-mono">
-            No pending topics waiting in queue. Click &quot;Queue topic&quot; above to queue your next lesson.
+            Suggested and custom topics start immediately. Use Queue topic to save a lesson for later.
           </div>
         ) : (
           <div className="space-y-2.5">

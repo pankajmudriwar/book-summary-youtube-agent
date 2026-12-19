@@ -1,3 +1,4 @@
+import { legacyScene, saveLesson } from "@/lib/storyboard";
 import { NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase";
 import { researchLesson } from "@/lib/financeResearch";
@@ -136,7 +137,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ message: "No pending topics or retryable transient failures in queue" });
     }
 
-    const format = book.narration_segments?.[0]?.video_format || settings?.video_format || "16:9";
+    const hasSegments = "narration_segments" in book;
+    const firstScene = hasSegments ? book.narration_segments?.[0] : await legacyScene(supabase, book.id);
+    const format = firstScene?.video_format || settings?.video_format || "16:9";
     const nextRetryCount = isAutoRetry ? (book.retry_count || 0) + 1 : book.retry_count || 0;
 
     // Lock book to researching (increment retry_count if auto-retrying transient failure)
@@ -243,28 +246,7 @@ export async function GET(request: Request) {
         }
       );
 
-      const baseUpdate = {
-        status: "scripted" as const,
-        script_marathi: scriptResult.script_marathi,
-        youtube_title: scriptResult.youtube_title,
-        youtube_description: scriptResult.youtube_description,
-        youtube_tags: scriptResult.youtube_tags,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error: scriptUpdateErr } = await supabase
-        .from("books_queue")
-        .update({
-          ...baseUpdate,
-          narration_segments: scriptResult.narration_segments.map((segment, index) =>
-            index === 0 ? { ...segment, video_format: format, next_topics: scriptResult.next_topics } : segment
-          ),
-        })
-        .eq("id", book.id);
-
-      if (scriptUpdateErr) {
-        throw new Error(scriptUpdateErr.message);
-      }
+      await saveLesson(supabase, book.id, format, scriptResult, hasSegments);
 
       await logPipeline(
         supabase,

@@ -1,3 +1,4 @@
+import { legacyScene, saveLesson } from "@/lib/storyboard";
 import { NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase";
 import { verifyAdmin } from "@/lib/auth";
@@ -101,10 +102,11 @@ export async function POST(request: Request) {
 
     if (idea) {
       const { data, error } = await supabase.from("books_queue")
-        .insert({ book_title: idea.topic, narration_segments: [{ video_format: idea.format }], status: "pending" })
+        .insert({ book_title: idea.topic, status: "researching" })
         .select().single();
       if (error) throw new Error(error.message);
       book = data;
+      lockedBookId = data.id;
     } else if (targetBookId) {
       const { data, error } = await supabase
         .from("books_queue")
@@ -134,31 +136,36 @@ export async function POST(request: Request) {
         .eq("status", "pending")
         .order("created_at", { ascending: true })
         .limit(1)
-        .single();
+        .maybeSingle();
 
-      if (error || !data) {
+      if (error) throw new Error(error.message);
+      if (!data) {
         return NextResponse.json(
-          { error: "No pending topics in queue" },
+          { error: "Choose a suggested topic or enter a finance question to start a video." },
           { status: 404 }
         );
       }
       book = data;
     }
 
-    const format = book.narration_segments?.[0]?.video_format || settings?.video_format || "16:9";
+    const hasSegments = "narration_segments" in book;
+    const firstScene = hasSegments || idea ? book.narration_segments?.[0] : await legacyScene(supabase, book.id);
+    const format = idea?.format || firstScene?.video_format || settings?.video_format || "16:9";
 
-    // 3. Lock book to researching
-    const { data: claimed, error: claimError } = await supabase
-      .from("books_queue")
-      .update({
-        status: "researching",
-        error_message: null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", book.id).eq("status", book.status).select("id").maybeSingle();
-    if (claimError) throw new Error(claimError.message);
-    if (!claimed) return NextResponse.json({ error: "Already claimed" }, { status: 409 });
-    lockedBookId = book.id;
+    // A new lesson is claimed by its insert. Only existing jobs need a conditional update.
+    if (!idea) {
+      const { data: claimed, error: claimError } = await supabase
+        .from("books_queue")
+        .update({
+          status: "researching",
+          error_message: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", book.id).eq("status", book.status).select("id").maybeSingle();
+      if (claimError) throw new Error(claimError.message);
+      if (!claimed) return NextResponse.json({ error: "Already claimed" }, { status: 409 });
+      lockedBookId = book.id;
+    }
 
     await logPipeline(
       supabase,
@@ -240,28 +247,7 @@ export async function POST(request: Request) {
         }
       );
 
-      const baseUpdate = {
-        status: "scripted" as const,
-        script_marathi: scriptResult.script_marathi,
-        youtube_title: scriptResult.youtube_title,
-        youtube_description: scriptResult.youtube_description,
-        youtube_tags: scriptResult.youtube_tags,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error: scriptUpdateErr } = await supabase
-        .from("books_queue")
-        .update({
-          ...baseUpdate,
-          narration_segments: scriptResult.narration_segments.map((segment, index) =>
-            index === 0 ? { ...segment, video_format: format, next_topics: scriptResult.next_topics } : segment
-          ),
-        })
-        .eq("id", book.id);
-
-      if (scriptUpdateErr) {
-        throw new Error(scriptUpdateErr.message);
-      }
+      await saveLesson(supabase, book.id, format, scriptResult, hasSegments);
 
       await logPipeline(
         supabase,

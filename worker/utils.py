@@ -63,6 +63,13 @@ def get_book(book_id: str) -> dict:
     if not rows:
         raise ValueError(f"Book {book_id} not found")
     book = rows[0]
+    if "narration_segments" not in book:
+        logs = supabase_get("pipeline_logs", {
+            "book_id": f"eq.{book_id}", "status": "eq.storyboard",
+            "select": "metadata", "order": "created_at.desc", "limit": "1",
+        })
+        if logs:
+            book["narration_segments"] = (logs[0].get("metadata") or {}).get("scenes")
     scenes = book.get("narration_segments")
     if isinstance(scenes, list) and scenes and isinstance(scenes[0], dict):
         book["video_format"] = scenes[0].get("video_format")
