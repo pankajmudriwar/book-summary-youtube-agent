@@ -9,18 +9,19 @@ import re
 import sys
 import json
 import platform
-from motion import storyboard
 import tempfile
 import subprocess
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from motion import storyboard
 from utils import (
     parse_args, get_book, get_settings, update_book,
     log_pipeline, upload_to_storage, download_file, fail_book,
 )
 
 WORDS_PER_PHRASE = 5  # Group 3-6 words per caption line
+MAX_INLINE_AUDIO_BYTES = 15 * 1024 * 1024  # Stay safely below Gemini inline request limit
 
 
 def clean_caption_script(script: str) -> str:
@@ -45,7 +46,53 @@ def get_audio_duration(audio_path: str) -> float:
     return float(result.stdout.strip())
 
 
-def generate_timestamps_with_gemini(audio_path: str, script: str) -> list[dict] | None:
+def prepare_audio_for_gemini(audio_path: str) -> tuple[bytes, str]:
+    """Return compact audio bytes and mime type so long-form lessons stay under inline limits."""
+    size = os.path.getsize(audio_path)
+    if size <= MAX_INLINE_AUDIO_BYTES:
+        with open(audio_path, "rb") as f:
+            return f.read(), "audio/wav"
+
+    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+        compact_path = tmp.name
+    try:
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", audio_path, "-ac", "1", "-ar", "16000", "-b:a", "48k",
+            compact_path,
+        ], check=True)
+        with open(compact_path, "rb") as f:
+            return f.read(), "audio/mp3"
+    finally:
+        if os.path.exists(compact_path):
+            os.remove(compact_path)
+
+
+def normalize_phrases(raw_phrases: list, duration: float) -> list[dict]:
+    """Validate and monotonically clamp caption phrase timestamps within [0, duration]."""
+    cleaned = []
+    prev_end = 0.0
+    for item in raw_phrases:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text", "")).strip()
+        if not text:
+            continue
+        try:
+            start = float(item.get("start", prev_end))
+            end = float(item.get("end", start))
+        except (TypeError, ValueError):
+            continue
+        start = max(prev_end, min(duration, start))
+        end = max(start, min(duration, end))
+        if end <= start:
+            continue
+        cleaned.append({"text": text, "start": round(start, 2), "end": round(end, 2)})
+        prev_end = end
+    return cleaned
+
+
+def generate_timestamps_with_gemini(audio_path: str, script: str, duration: float | None = None) -> list[dict] | None:
     """
     Use Gemini Multimodal Audio API to generate word-level timestamps.
     Tries active models (e.g. gemini-3.5-flash-lite, gemini-2.5-flash-lite).
@@ -60,9 +107,8 @@ def generate_timestamps_with_gemini(audio_path: str, script: str) -> list[dict] 
         from google.genai import types
 
         client = genai.Client(api_key=api_key)
-
-        with open(audio_path, "rb") as f:
-            audio_bytes = f.read()
+        audio_bytes, mime_type = prepare_audio_for_gemini(audio_path)
+        audio_dur = duration if duration is not None else get_audio_duration(audio_path)
 
         prompt = f"""You are given a Marathi narration audio and its exact script text.
 Your task: produce precise timestamps for every 3-5 word phrase from the script,
@@ -78,7 +124,7 @@ Output a JSON array where each element has:
 
 Rules:
 - Use EXACTLY the Devanagari text from the script — no transliteration
-- Cover the entire script from start to finish
+- Cover the entire script from start to finish (total duration: {audio_dur:.2f}s)
 - Phrases should be natural reading units (don't split mid-word)
 - Timestamps must be monotonically increasing and cover the full audio duration
 
@@ -91,7 +137,7 @@ Output ONLY the JSON array, nothing else."""
                 response = client.models.generate_content(
                     model=model_name,
                     contents=[
-                        types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
+                        types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
                         prompt,
                     ],
                     config=types.GenerateContentConfig(
@@ -99,16 +145,17 @@ Output ONLY the JSON array, nothing else."""
                     ),
                 )
 
-                result_text = response.text or ""
-                result_text = result_text.strip()
+                result_text = (response.text or "").strip()
                 if result_text.startswith("```"):
                     result_text = re.sub(r'^```\w*\n?', '', result_text)
                     result_text = re.sub(r'\n?```$', '', result_text)
 
-                phrases = json.loads(result_text)
-                if isinstance(phrases, list) and len(phrases) > 0:
-                    print(f"✓ Gemini produced {len(phrases)} timestamps via {model_name}")
-                    return phrases
+                raw_phrases = json.loads(result_text)
+                if isinstance(raw_phrases, list) and len(raw_phrases) > 0:
+                    phrases = normalize_phrases(raw_phrases, audio_dur)
+                    if phrases:
+                        print(f"✓ Gemini produced {len(phrases)} timestamps via {model_name}")
+                        return phrases
             except Exception as e:
                 print(f"⚠ Model {model_name} failed: {e}")
                 continue
@@ -176,21 +223,27 @@ def generate_timestamps_whisper(audio_path: str, script: str) -> list[dict] | No
 
 
 def generate_timestamps_proportional(script: str, duration: float) -> list[dict]:
-    """Fallback: split script into phrases and assign proportional timestamps."""
+    """Fallback: split script into phrases and assign word-length weighted timestamps."""
     words = script.split()
-    phrases = []
-    for i in range(0, len(words), WORDS_PER_PHRASE):
-        phrase_words = words[i:i + WORDS_PER_PHRASE]
-        phrases.append(" ".join(phrase_words))
-
-    time_per_phrase = duration / len(phrases) if phrases else 0
+    if not words or duration <= 0:
+        return []
+    phrases = [
+        words[i:i + WORDS_PER_PHRASE]
+        for i in range(0, len(words), WORDS_PER_PHRASE)
+    ]
+    total_chars = sum(max(1, len(" ".join(p))) for p in phrases)
     result = []
-    for i, phrase in enumerate(phrases):
+    cursor = 0.0
+    for idx, phrase_words in enumerate(phrases):
+        text = " ".join(phrase_words)
+        weight = max(1, len(text)) / total_chars
+        end = duration if idx == len(phrases) - 1 else min(duration, cursor + duration * weight)
         result.append({
-            "text": phrase,
-            "start": round(i * time_per_phrase, 2),
-            "end": round((i + 1) * time_per_phrase, 2),
+            "text": text,
+            "start": round(cursor, 2),
+            "end": round(max(cursor + 0.05, end), 2),
         })
+        cursor = end
 
     return result
 
@@ -252,14 +305,13 @@ def main():
         temp_dir = Path(tempfile.gettempdir())
         audio_path = str(temp_dir / f"narration_{book_id}.wav")
 
-        if not os.path.exists(audio_path):
-            log_pipeline(book_id, "captions", f"Downloading audio from {audio_url}")
-            download_file(audio_url, audio_path)
+        log_pipeline(book_id, "captions", f"Downloading audio from {audio_url}")
+        download_file(audio_url, audio_path)
 
         duration = get_audio_duration(audio_path)
         log_pipeline(book_id, "captions", f"Audio duration verified: {duration:.1f}s")
 
-        phrases = generate_timestamps_with_gemini(audio_path, script)
+        phrases = generate_timestamps_with_gemini(audio_path, script, duration)
 
         if not phrases:
             phrases = generate_timestamps_whisper(audio_path, script)

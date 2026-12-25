@@ -77,9 +77,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Parse optional { bookId, book_id, force }
+    // 2. Parse optional { bookId, book_id, force, stages, skipUpload, topic, format }
     let targetBookId: string | undefined;
     let force = false;
+    let stages: string | undefined;
+    let skipUpload = false;
     let idea: { topic: string; format: string } | undefined;
     try {
       const text = await request.text();
@@ -87,6 +89,18 @@ export async function POST(request: Request) {
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
       targetBookId = body.bookId || body.book_id;
       force = Boolean(body.force);
+      skipUpload = Boolean(body.skipUpload ?? body.skip_upload);
+      if (typeof body.stages === "string" && body.stages.trim()) {
+        const validStages = new Set(["voice", "captions", "render", "upload"]);
+        const parsedStages = body.stages
+          .split(",")
+          .map((s: string) => s.trim().toLowerCase())
+          .filter(Boolean);
+        if (parsedStages.length === 0 || parsedStages.some((s: string) => !validStages.has(s))) {
+          return NextResponse.json({ error: "Invalid stages list" }, { status: 400 });
+        }
+        stages = parsedStages.join(",");
+      }
       if ("topic" in body) {
         if (typeof body.topic !== "string" || !body.topic.trim() || body.topic.length > 180 ||
             !["9:16", "16:9"].includes(body.format)) {
@@ -149,8 +163,13 @@ export async function POST(request: Request) {
     }
 
     const hasSegments = "narration_segments" in book;
-    const firstScene = hasSegments || idea ? book.narration_segments?.[0] : await legacyScene(supabase, book.id);
-    const format = idea?.format || firstScene?.video_format || settings?.video_format || "16:9";
+    const firstScene =
+      !idea && Array.isArray(book.narration_segments) && book.narration_segments.length > 0
+        ? book.narration_segments[0]
+        : !idea
+        ? await legacyScene(supabase, book.id)
+        : undefined;
+    const format = idea?.format || book.video_format || firstScene?.video_format || settings?.video_format || "16:9";
 
     // A new lesson is claimed by its insert. Only existing jobs need a conditional update.
     if (!idea) {
@@ -266,7 +285,11 @@ export async function POST(request: Request) {
 
     // 7. Stage 4: Dispatch GitHub Actions worker
     currentStage = "cron";
-    const dispatchResult = await triggerVideoWorker(book.id);
+    const dispatchResult = await triggerVideoWorker(
+      book.id,
+      stages,
+      skipUpload ? { skipUpload: true } : undefined,
+    );
     if (!dispatchResult.success) {
       const errorMsg = `GitHub Actions dispatch failed (HTTP ${dispatchResult.statusCode || "unknown"}): ${
         dispatchResult.error || "Workflow dispatch rejected"

@@ -306,13 +306,18 @@ def synthesize_gemini_tts_batches(
                 break
             except Exception as e:
                 last_err = e
+                msg_low = str(e).lower()
+                non_transient = any(tok in msg_low for tok in ("404", "not found", "401", "403", "invalid", "permission", "api key"))
+                if non_transient:
+                    print(f"⚠ Gemini TTS batch {b_idx+1} non-retryable error ({e}); failing over immediately.")
+                    break
                 if attempt < 3:
-                    wait_s = attempt * 3
+                    wait_s = attempt * 4
                     print(f"⚠ Gemini TTS batch {b_idx+1} attempt {attempt} failed ({e}); retrying in {wait_s}s...")
                     time.sleep(wait_s)
 
         if wav_bytes is None:
-            raise RuntimeError(f"Gemini TTS batch {b_idx + 1} failed after 3 attempts: {last_err}")
+            raise RuntimeError(f"Gemini TTS batch {b_idx + 1} failed: {last_err}")
 
         # Decode WAV (or fallback 24kHz PCM) cleanly and apply 25ms micro-fades
         if wav_bytes[:4] == b"RIFF":
@@ -392,7 +397,22 @@ def synthesize_edge_tts_full(book_id: str, script: str) -> AudioSegment:
     for i, chunk in enumerate(chunks):
         if i % 5 == 0 or i == len(chunks) - 1:
             log_pipeline(book_id, "voice", f"Edge-TTS chunk {i + 1}/{len(chunks)}")
-        mp3_bytes = synthesize_edge_tts(chunk, DEFAULT_MARATHI_VOICE)
+        mp3_bytes = None
+        last_chunk_err = None
+        for attempt in range(1, 4):
+            try:
+                mp3_bytes = synthesize_edge_tts(chunk, DEFAULT_MARATHI_VOICE)
+                if mp3_bytes and len(mp3_bytes) > 100:
+                    break
+                raise ValueError("Edge-TTS returned empty audio chunk")
+            except Exception as chunk_err:
+                last_chunk_err = chunk_err
+                if attempt < 3:
+                    wait_s = attempt * 2
+                    print(f"⚠ Edge-TTS chunk {i + 1}/{len(chunks)} attempt {attempt} failed ({chunk_err}); retrying in {wait_s}s...", flush=True)
+                    time.sleep(wait_s)
+        if not mp3_bytes:
+            raise RuntimeError(f"Edge-TTS chunk {i + 1}/{len(chunks)} failed after 3 attempts: {last_chunk_err}")
         seg = AudioSegment.from_file(io.BytesIO(mp3_bytes))
         audio_segments.append(seg)
         if i < len(chunks) - 1:
