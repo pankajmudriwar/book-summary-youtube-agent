@@ -138,7 +138,10 @@ export async function GET(request: Request) {
     }
 
     const hasSegments = "narration_segments" in book;
-    const firstScene = hasSegments ? book.narration_segments?.[0] : await legacyScene(supabase, book.id);
+    const firstScene =
+      Array.isArray(book.narration_segments) && book.narration_segments.length > 0
+        ? book.narration_segments[0]
+        : await legacyScene(supabase, book.id);
     const format = firstScene?.video_format || settings?.video_format || "16:9";
     const nextRetryCount = isAutoRetry ? (book.retry_count || 0) + 1 : book.retry_count || 0;
 

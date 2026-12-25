@@ -63,16 +63,24 @@ def get_book(book_id: str) -> dict:
     if not rows:
         raise ValueError(f"Book {book_id} not found")
     book = rows[0]
-    if "narration_segments" not in book:
+    if not book.get("narration_segments"):
         logs = supabase_get("pipeline_logs", {
             "book_id": f"eq.{book_id}", "status": "eq.storyboard",
             "select": "metadata", "order": "created_at.desc", "limit": "1",
         })
         if logs:
-            book["narration_segments"] = (logs[0].get("metadata") or {}).get("scenes")
+            meta = logs[0].get("metadata") or {}
+            if isinstance(meta, str):
+                try:
+                    meta = json.loads(meta)
+                except json.JSONDecodeError:
+                    meta = {}
+            book["narration_segments"] = meta.get("scenes")
     scenes = book.get("narration_segments")
-    if isinstance(scenes, list) and scenes and isinstance(scenes[0], dict):
-        book["video_format"] = scenes[0].get("video_format")
+    if not book.get("video_format") and isinstance(scenes, list) and scenes and isinstance(scenes[0], dict):
+        fmt = scenes[0].get("video_format")
+        if fmt in ("9:16", "16:9"):
+            book["video_format"] = fmt
     return book
 
 
@@ -87,25 +95,32 @@ def update_book(book_id: str, data: dict):
     supabase_patch("books_queue", {"id": book_id}, data)
 
 
+VALID_LOG_STAGES = {"cron", "research", "script", "voice", "captions", "render", "upload"}
+
+
 def log_pipeline(book_id: str, stage: str, message: str,
-                 level: str = "info", metadata: dict | None = None):
-    entry = {
+                 level: str = "info", metadata: dict | None = None,
+                 status: str | None = None):
+    safe_stage = stage if stage in VALID_LOG_STAGES else "cron"
+    entry: dict = {
         "book_id": book_id,
-        "stage": stage,
-        "level": level,
+        "stage": safe_stage,
+        "level": level if level in ("info", "warning", "error") else "info",
         "message": message,
     }
-    if metadata:
-        entry["metadata"] = json.dumps(metadata)
+    if status:
+        entry["status"] = status
+    if metadata is not None:
+        entry["metadata"] = metadata
     try:
         supabase_insert("pipeline_logs", entry)
     except Exception as e:
-        print(f"[LOG-ERROR] Failed to write pipeline log: {e}", file=sys.stderr)
-    tag = f"[{stage.upper()}]"
+        print(f"[LOG-ERROR] Failed to write pipeline log: {e}", file=sys.stderr, flush=True)
+    tag = f"[{safe_stage.upper()}]"
     if level == "error":
-        print(f"❌ {tag} {message}", file=sys.stderr)
+        print(f"❌ {tag} {message}", file=sys.stderr, flush=True)
     else:
-        print(f"✓ {tag} {message}")
+        print(f"✓ {tag} {message}", flush=True)
 
 
 def upload_to_storage(bucket: str, path: str, file_path: str,

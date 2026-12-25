@@ -12,6 +12,7 @@ interface AddBookModalProps {
 export default function AddBookModal({ isOpen, onClose, onSuccess }: AddBookModalProps) {
   const [bookTitle, setBookTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
+  const [videoFormat, setVideoFormat] = useState<"9:16" | "16:9">("9:16");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +45,7 @@ export default function AddBookModal({ isOpen, onClose, onSuccess }: AddBookModa
         body: JSON.stringify({
           book_title: bookTitle.trim(),
           source_text: sourceText.trim() || null,
+          video_format: videoFormat,
         }),
       });
 
@@ -54,6 +56,7 @@ export default function AddBookModal({ isOpen, onClose, onSuccess }: AddBookModa
 
       setBookTitle("");
       setSourceText("");
+      setVideoFormat("9:16");
       onSuccess();
       onClose();
     } catch (err: unknown) {
@@ -91,6 +94,29 @@ export default function AddBookModal({ isOpen, onClose, onSuccess }: AddBookModa
         )}
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 font-mono">
+              Format <span className="text-rose-400">*</span>
+            </label>
+            <div className="flex gap-2">
+              {(["9:16", "16:9"] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  aria-pressed={videoFormat === fmt}
+                  onClick={() => setVideoFormat(fmt)}
+                  className={`flex-1 px-3 py-2 rounded-xl text-xs font-mono font-semibold border transition-colors ${
+                    videoFormat === fmt
+                      ? "bg-emerald-400/15 border-emerald-400/40 text-emerald-200"
+                      : "bg-[#09090B] border-white/[0.08] text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {fmt === "9:16" ? "Short · 9:16" : "Full video · 16:9"}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1.5 font-mono">
               Finance Topic <span className="text-rose-400">*</span>

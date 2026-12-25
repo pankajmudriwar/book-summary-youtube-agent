@@ -15,10 +15,12 @@ export interface DispatchResult {
 export async function triggerVideoWorker(
   bookId: string,
   stages?: string,
+  options?: { skipUpload?: boolean; ref?: string },
 ): Promise<DispatchResult> {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
   const owner = process.env.GITHUB_REPO_OWNER || 'pankajmudriwar';
   const repo = process.env.GITHUB_REPO_NAME || 'book-summary-youtube-agent';
+  const ref = options?.ref || process.env.GITHUB_WORKFLOW_REF || 'main';
   const actionsUrl = `https://github.com/${owner}/${repo}/actions`;
 
   if (!token) {
@@ -32,9 +34,12 @@ export async function triggerVideoWorker(
 
   const url = `https://api.github.com/repos/${owner}/${repo}/actions/workflows/video-worker.yml/dispatches`;
 
-  const inputs: Record<string, string> = { book_id: bookId };
+  const inputs: Record<string, string | boolean> = { book_id: bookId };
   if (stages) {
     inputs.stages = stages;
+  }
+  if (options?.skipUpload) {
+    inputs.skip_upload = true;
   }
 
   try {
@@ -47,7 +52,7 @@ export async function triggerVideoWorker(
         'User-Agent': 'Marathi-YT-Studio',
       },
       body: JSON.stringify({
-        ref: 'main',
+        ref,
         inputs,
       }),
     });

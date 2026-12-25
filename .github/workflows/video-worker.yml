@@ -12,6 +12,15 @@ on:
         required: false
         type: string
         default: ""
+      skip_upload:
+        description: "Skip YouTube upload and save rendered MP4 as a private workflow artifact only"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: video-worker-${{ inputs.book_id }}
+  cancel-in-progress: false
 
 env:
   SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -19,6 +28,7 @@ env:
   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
   YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
   YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+  SKIP_UPLOAD: ${{ inputs.skip_upload }}
 
 jobs:
   process-video:
@@ -40,8 +50,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
-          # Verify Noto Sans Devanagari is available for libass
-          fc-list | grep -i "Noto Sans Devanagari" || echo "WARNING: Noto Sans Devanagari font not found"
+          fc-cache -f
+          fc-list | grep -i "Noto Sans Devanagari" | head -n 5
 
       - name: Install Python dependencies
         run: |
@@ -60,8 +70,28 @@ jobs:
         if: ${{ !inputs.stages || contains(inputs.stages, 'render') }}
         run: python worker/video_renderer.py --book-id "${{ inputs.book_id }}"
 
+      - name: Verify Rendered MP4 & Save Private Artifact
+        if: ${{ (!inputs.stages || contains(inputs.stages, 'render')) && success() }}
+        run: |
+          MP4="/tmp/rendered_${{ inputs.book_id }}.mp4"
+          if [ -f "$MP4" ]; then
+            ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate -of json "$MP4"
+          fi
+
+      - name: Upload Private Review Artifacts
+        if: ${{ (!inputs.stages || contains(inputs.stages, 'render')) && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: marathi-finance-${{ inputs.book_id }}
+          path: |
+            /tmp/rendered_${{ inputs.book_id }}.mp4
+            /tmp/${{ inputs.book_id }}.ass
+            /tmp/narration_${{ inputs.book_id }}.wav
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Run YouTube Uploader
-        if: ${{ !inputs.stages || contains(inputs.stages, 'upload') }}
+        if: ${{ !inputs.skip_upload && (!inputs.stages || contains(inputs.stages, 'upload')) }}
         run: python worker/youtube_uploader.py --book-id "${{ inputs.book_id }}"
 
       - name: Report failure
