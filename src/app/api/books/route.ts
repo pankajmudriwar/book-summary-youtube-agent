@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/supabase";
 import { verifyAdmin } from "@/lib/auth";
+import { recoverStalePreDispatchJobs } from "@/lib/pipelineRecovery";
 
 export async function GET(request: Request) {
   if (!verifyAdmin(request)) {
@@ -10,6 +11,9 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status");
   const supabase = getServerSupabase();
+
+  // Un-stick jobs left in researching/scripted by a killed function (no progress for 10+ minutes).
+  await recoverStalePreDispatchJobs(supabase);
 
   let query = supabase
     .from("books_queue")

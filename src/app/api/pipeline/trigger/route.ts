@@ -6,6 +6,11 @@ import { researchLesson } from "@/lib/financeResearch";
 import { generateScript } from "@/lib/scriptGenerator";
 import { triggerVideoWorker } from "@/lib/github";
 import { checkSystemReadiness } from "@/lib/readiness";
+import {
+  startPipelineWatchdog,
+  recoverStalePreDispatchJobs,
+  PIPELINE_GEMINI_BUDGET_MS,
+} from "@/lib/pipelineRecovery";
 
 export const maxDuration = 300;
 
@@ -37,14 +42,20 @@ async function markBookFailed(
   stage: ValidLogStage,
   errorMsg: string
 ) {
-  await supabase
+  const { data: updated, error: updateError } = await supabase
     .from("books_queue")
     .update({
       status: "failed",
       error_message: errorMsg.slice(0, 2000),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", bookId);
+    .eq("id", bookId)
+    .select("id");
+  if (updateError) {
+    console.error("[books_queue] failed to mark " + bookId + " as failed:", updateError.message);
+  } else if (!updated || updated.length === 0) {
+    console.error("[books_queue] marking " + bookId + " as failed updated 0 rows");
+  }
 
   await logPipeline(supabase, bookId, stage, "error", errorMsg);
 }
@@ -57,6 +68,8 @@ export async function POST(request: Request) {
   const supabase = getServerSupabase();
   let lockedBookId: string | null = null;
   let currentStage: ValidLogStage = "research";
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  const geminiDeadlineAt = Date.now() + PIPELINE_GEMINI_BUDGET_MS;
 
   try {
     // 1. Fetch settings & run pre-flight checks
@@ -76,6 +89,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    // Recover jobs left in researching/scripted by a killed function so they can be retried.
+    await recoverStalePreDispatchJobs(supabase);
 
     // 2. Parse optional { bookId, book_id, force }
     let targetBookId: string | undefined;
@@ -107,6 +123,7 @@ export async function POST(request: Request) {
       if (error) throw new Error(error.message);
       book = data;
       lockedBookId = data.id;
+      watchdog = startPipelineWatchdog(supabase, data.id, "research");
     } else if (targetBookId) {
       const { data, error } = await supabase
         .from("books_queue")
@@ -165,6 +182,7 @@ export async function POST(request: Request) {
       if (claimError) throw new Error(claimError.message);
       if (!claimed) return NextResponse.json({ error: "Already claimed" }, { status: 409 });
       lockedBookId = book.id;
+      watchdog = startPipelineWatchdog(supabase, book.id, "research");
     }
 
     await logPipeline(
@@ -183,6 +201,9 @@ export async function POST(request: Request) {
         book.book_title,
         book.source_text || undefined,
         {
+          timeoutMs: 30_000,
+          maxRetriesPerModel: 1,
+          deadlineAt: geminiDeadlineAt,
           onModelAttempt: async (model, idx, retry) => {
             if (retry === 0) {
               await logPipeline(
@@ -228,6 +249,9 @@ export async function POST(request: Request) {
         format,
         researchContent,
         {
+          timeoutMs: 30_000,
+          maxRetriesPerModel: 1,
+          deadlineAt: geminiDeadlineAt,
           onModelAttempt: async (model, idx, retry) => {
             if (retry === 0) {
               await logPipeline(
@@ -318,5 +342,7 @@ export async function POST(request: Request) {
       }
     }
     return NextResponse.json({ error: errorMsg }, { status: 500 });
+  } finally {
+    if (watchdog) clearTimeout(watchdog);
   }
 }

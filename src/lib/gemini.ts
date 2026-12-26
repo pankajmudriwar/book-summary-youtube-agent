@@ -9,6 +9,8 @@ export const GEMINI_MODELS = [
 export const GEMINI_PER_MODEL_TIMEOUT_MS = 45_000;
 export const GEMINI_MAX_RETRIES_PER_MODEL = 2;
 const RETRY_BASE_DELAYS_MS = [2_500, 6_000] as const;
+/** Don't start a Gemini attempt with less than this much time left before deadlineAt. */
+const GEMINI_MIN_ATTEMPT_MS = 5_000;
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -26,6 +28,8 @@ export function getGeminiClient(): GoogleGenAI {
 export interface GeminiAttemptOptions {
   timeoutMs?: number;
   maxRetriesPerModel?: number;
+  /** Absolute epoch ms after which no new attempt starts and timeouts are capped. */
+  deadlineAt?: number;
   onModelAttempt?: (model: string, modelIndex: number, retryAttempt: number) => void | Promise<void>;
   onWarning?: (message: string) => void | Promise<void>;
   onSuccess?: (model: string) => void | Promise<void>;
@@ -105,6 +109,18 @@ export async function generateWithFallback(
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
 
+      let attemptTimeoutMs = timeoutMs;
+      if (options.deadlineAt !== undefined) {
+        const remainingMs = options.deadlineAt - Date.now();
+        if (remainingMs < GEMINI_MIN_ATTEMPT_MS) {
+          throw new Error(
+            `Gemini time budget exhausted before ${model} could be tried` +
+              (lastError ? ` (last error: ${formatErrorSummary(lastError)})` : ''),
+          );
+        }
+        attemptTimeoutMs = Math.min(timeoutMs, remainingMs);
+      }
+
       try {
         if (options.onModelAttempt) {
           await options.onModelAttempt(model, modelIdx, retry);
@@ -114,9 +130,9 @@ export async function generateWithFallback(
           timer = setTimeout(() => {
             controller.abort();
             reject(
-              new Error(`Gemini model ${model} timed out after ${Math.round(timeoutMs / 1000)}s`),
+              new Error(`Gemini model ${model} timed out after ${Math.round(attemptTimeoutMs / 1000)}s`),
             );
-          }, timeoutMs);
+          }, attemptTimeoutMs);
         });
 
         const generatePromise = client.models.generateContent({
@@ -153,6 +169,12 @@ export async function generateWithFallback(
           console.warn(`[Gemini] ${warnMsg}`);
           if (options.onWarning) {
             await options.onWarning(warnMsg);
+          }
+          if (
+            options.deadlineAt !== undefined &&
+            options.deadlineAt - Date.now() - baseDelay < GEMINI_MIN_ATTEMPT_MS
+          ) {
+            break;
           }
           await sleepWithJitter(baseDelay);
           continue;
